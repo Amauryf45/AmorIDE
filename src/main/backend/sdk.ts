@@ -18,10 +18,9 @@ import type {
   SessionSummary,
   SlashCommandInfo,
   StartThreadOptions,
-  TaskKind,
-  ThreadState
+  TaskKind
 } from '../../shared/types'
-import type { ThreadBackend, ThreadEventSink } from './types'
+import type { BackendEventSink, ThreadBackend } from './types'
 
 type Sdk = typeof import('@anthropic-ai/claude-agent-sdk')
 
@@ -75,12 +74,9 @@ interface PendingApproval {
 
 interface Thread {
   id: string
-  state: ThreadState
   query: Query
   input: InputQueue
   pending: Map<string, PendingApproval>
-  /** Subagents and background commands that have started and not ended. */
-  runningTasks: Set<string>
   stderrTail: string
 }
 
@@ -177,11 +173,11 @@ function textBlocks(content: unknown): string[] {
 export class SdkBackend implements ThreadBackend {
   private threads = new Map<string, Thread>()
 
-  constructor(private readonly emit: ThreadEventSink) {}
+  constructor(private readonly emit: BackendEventSink) {}
 
-  async start(options: StartThreadOptions): Promise<string> {
+  async start(options: StartThreadOptions, threadId?: string): Promise<string> {
     const sdk = await loadSdk()
-    const id = randomUUID()
+    const id = threadId ?? randomUUID()
     const input = new InputQueue()
     const pending = new Map<string, PendingApproval>()
 
@@ -209,12 +205,10 @@ export class SdkBackend implements ThreadBackend {
             input: toolInput,
             title: context.title
           })
-          this.setState(id, 'waiting')
           context.signal.addEventListener('abort', () => {
             if (!pending.delete(requestId)) return
             this.emit(id, { kind: 'approval_resolved', requestId })
             resolve({ behavior: 'deny', message: 'Cancelled before a decision was made.' })
-            this.setState(id, pending.size > 0 ? 'waiting' : 'running')
           })
         })
     }
@@ -222,11 +216,9 @@ export class SdkBackend implements ThreadBackend {
     const query = sdk.query({ prompt: input, options: sdkOptions })
     this.threads.set(id, {
       id,
-      state: 'idle',
       query,
       input,
       pending,
-      runningTasks: new Set(),
       stderrTail: ''
     })
     void this.pump(id, query)
@@ -259,7 +251,7 @@ export class SdkBackend implements ThreadBackend {
       message: { role: 'user', content },
       parent_tool_use_id: null
     } as SDKUserMessage)
-    this.setState(threadId, 'running')
+    this.emit(threadId, { kind: 'sent' })
   }
 
   async stopTask(threadId: string, taskId: string): Promise<void> {
@@ -285,7 +277,6 @@ export class SdkBackend implements ThreadBackend {
         : { behavior: 'deny', message: 'The user declined this action.' }
     )
     this.emit(threadId, { kind: 'approval_resolved', requestId })
-    this.setState(threadId, thread.pending.size > 0 ? 'waiting' : 'running')
   }
 
   async listSessions(dir: string): Promise<SessionSummary[]> {
@@ -334,12 +325,17 @@ export class SdkBackend implements ThreadBackend {
     return { items: items.slice(-HISTORY_LIMIT), omitted }
   }
 
+  close(threadId: string): void {
+    const thread = this.threads.get(threadId)
+    if (!thread) return
+    // Removed first, so that what the ending process still says is dropped.
+    this.threads.delete(threadId)
+    thread.input.close()
+    thread.query.close()
+  }
+
   closeAll(): void {
-    for (const thread of this.threads.values()) {
-      thread.input.close()
-      thread.query.close()
-    }
-    this.threads.clear()
+    for (const threadId of [...this.threads.keys()]) this.close(threadId)
   }
 
   private emitCommands(threadId: string, commands: SlashCommand[]): void {
@@ -353,36 +349,11 @@ export class SdkBackend implements ThreadBackend {
     return thread
   }
 
-  private setState(threadId: string, state: ThreadState): void {
-    const thread = this.threads.get(threadId)
-    if (!thread || thread.state === state) return
-    thread.state = state
-    this.emit(threadId, { kind: 'state', state })
-  }
-
-  /**
-   * The turn is over. If subagents or background commands still run, the thread
-   * is not idle: it will start a new turn by itself when they finish.
-   */
-  private rest(threadId: string): void {
-    const thread = this.threads.get(threadId)
-    if (!thread) return
-    this.setState(threadId, thread.runningTasks.size > 0 ? 'background' : 'idle')
-  }
-
-  /** The thread itself is producing output again, without a new message from the user. */
-  private wake(threadId: string): void {
-    const state = this.threads.get(threadId)?.state
-    if (state === 'idle' || state === 'background') this.setState(threadId, 'running')
-  }
-
   /** Subagents and background commands. Returns false for any other system message. */
   private handleTask(threadId: string, message: Extract<SDKMessage, { type: 'system' }>): boolean {
-    const thread = this.threads.get(threadId)
-    if (!thread) return false
+    if (!this.threads.has(threadId)) return false
     switch (message.subtype) {
       case 'task_started':
-        thread.runningTasks.add(message.task_id)
         this.emit(threadId, {
           kind: 'task',
           patch: {
@@ -410,7 +381,6 @@ export class SdkBackend implements ThreadBackend {
         })
         return true
       case 'task_notification':
-        thread.runningTasks.delete(message.task_id)
         this.emit(threadId, {
           kind: 'task',
           patch: {
@@ -422,15 +392,16 @@ export class SdkBackend implements ThreadBackend {
             durationMs: message.usage?.duration_ms ?? message.duration_ms
           }
         })
-        if (thread.state === 'background') this.rest(threadId)
         return true
       case 'task_updated':
         // The notification that follows carries the final status and the report.
         return true
       case 'background_tasks_changed':
-        // Claude Code's own list of what still runs: it wins over our bookkeeping.
-        thread.runningTasks = new Set(message.tasks.map((task) => task.task_id))
-        if (thread.state === 'background') this.rest(threadId)
+        // Claude Code's own list of what still runs.
+        this.emit(threadId, {
+          kind: 'tasks_running',
+          ids: message.tasks.map((task) => task.task_id)
+        })
         return true
       default:
         return false
@@ -443,17 +414,19 @@ export class SdkBackend implements ThreadBackend {
       for await (const message of query) {
         this.handle(threadId, message)
       }
-      this.setState(threadId, 'idle')
+      if (this.threads.has(threadId)) this.emit(threadId, { kind: 'closed' })
     } catch (error) {
       const thread = this.threads.get(threadId)
+      // A thread that was closed on purpose has nothing to report.
+      if (!thread) return
       const detail = thread?.stderrTail ? `\n${thread.stderrTail}` : ''
       const text = error instanceof Error ? error.message : String(error)
       this.emit(threadId, { kind: 'error', message: `${text}${detail}` })
-      this.setState(threadId, 'error')
     }
   }
 
   private handle(threadId: string, message: SDKMessage): void {
+    if (!this.threads.has(threadId)) return
     switch (message.type) {
       case 'system': {
         if (message.subtype === 'init') {
@@ -479,18 +452,17 @@ export class SdkBackend implements ThreadBackend {
       }
       case 'stream_event': {
         const event = message.event
-        if (message.parent_tool_use_id === null) this.wake(threadId)
-        if (
-          message.parent_tool_use_id === null &&
-          event.type === 'content_block_delta' &&
-          event.delta.type === 'text_delta'
-        ) {
+        // What a subagent streams says nothing about the thread's own turn.
+        if (message.parent_tool_use_id !== null) return
+        if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
           this.emit(threadId, { kind: 'delta', text: event.delta.text })
+        } else {
+          // Thinking, or a tool call being written: nothing to show, but the thread is working.
+          this.emit(threadId, { kind: 'activity' })
         }
         return
       }
       case 'assistant': {
-        if (message.parent_tool_use_id === null) this.wake(threadId)
         const blocks: AssistantBlock[] = []
         for (const block of message.message.content) {
           if (block.type === 'text') blocks.push({ type: 'text', text: block.text })
@@ -513,7 +485,6 @@ export class SdkBackend implements ThreadBackend {
           durationMs: message.duration_ms,
           text: message.subtype === 'success' ? message.result : ''
         })
-        this.rest(threadId)
         return
       }
       default: {

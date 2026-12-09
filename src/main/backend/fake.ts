@@ -18,10 +18,9 @@ import type {
   StartThreadOptions,
   TaskPatch,
   TaskStatus,
-  ThreadEvent,
-  ThreadState
+  ThreadEvent
 } from '../../shared/types'
-import type { ThreadBackend, ThreadEventSink } from './types'
+import type { BackendEventSink, ThreadBackend } from './types'
 
 export const FAKE_SESSION: SessionSummary = {
   sessionId: 'fake-session-1',
@@ -81,7 +80,6 @@ interface FakeThread {
   cwd: string
   sessionId: string
   mode: PermissionModeName
-  state: ThreadState
   /** Turns wait for each other, like messages sent to a busy thread. */
   queue: Promise<void>
   /** The turn that is running, if any. Aborting it is what Stop does. */
@@ -178,20 +176,19 @@ export class FakeBackend implements ThreadBackend {
   private readonly stepMs: number
 
   constructor(
-    private readonly emit: ThreadEventSink,
+    private readonly emit: BackendEventSink,
     options: FakeOptions = {}
   ) {
     this.stepMs = options.stepMs ?? 12
   }
 
-  async start(options: StartThreadOptions): Promise<string> {
-    const id = randomUUID()
+  async start(options: StartThreadOptions, threadId?: string): Promise<string> {
+    const id = threadId ?? randomUUID()
     const thread: FakeThread = {
       id,
       cwd: options.cwd,
       sessionId: options.resume ?? `fake-session-${id.slice(0, 8)}`,
       mode: options.permissionMode ?? 'default',
-      state: 'idle',
       queue: Promise.resolve(),
       turn: undefined,
       pending: new Map(),
@@ -209,7 +206,7 @@ export class FakeBackend implements ThreadBackend {
 
   send(threadId: string, text: string, images: ImageAttachment[] = []): void {
     const thread = this.mustGet(threadId)
-    this.setState(thread, 'running')
+    this.emit(threadId, { kind: 'sent' })
     const scenario = this.scenarioFor(text, images.length)
     thread.queue = thread.queue.then(() => this.runTurn(thread, scenario))
   }
@@ -238,28 +235,29 @@ export class FakeBackend implements ThreadBackend {
   }
 
   async history(_dir: string, sessionId: string): Promise<SessionHistory> {
-    if (sessionId !== FAKE_SESSION.sessionId) throw new Error(`No session ${sessionId}.`)
-    return FAKE_HISTORY
+    if (sessionId === FAKE_SESSION.sessionId) return FAKE_HISTORY
+    if (sessionId === 'fake-session-lost') throw new Error(`No session ${sessionId}.`)
+    // The fake keeps no conversation. A session it started is told apart by its id.
+    return { omitted: 0, items: [{ kind: 'assistant', text: `Earlier messages of ${sessionId}.` }] }
+  }
+
+  close(threadId: string): void {
+    const thread = this.threads.get(threadId)
+    if (!thread) return
+    // Removed first: a turn that is stopped this way reports nothing more.
+    this.threads.delete(threadId)
+    thread.turn?.abort()
+    for (const timer of thread.tasks.values()) clearInterval(timer)
   }
 
   closeAll(): void {
-    for (const thread of this.threads.values()) {
-      thread.turn?.abort()
-      for (const timer of thread.tasks.values()) clearInterval(timer)
-    }
-    this.threads.clear()
+    for (const threadId of [...this.threads.keys()]) this.close(threadId)
   }
 
   private mustGet(threadId: string): FakeThread {
     const thread = this.threads.get(threadId)
     if (!thread) throw new Error(`Unknown thread ${threadId}`)
     return thread
-  }
-
-  private setState(thread: FakeThread, state: ThreadState): void {
-    if (thread.state === state || !this.threads.has(thread.id)) return
-    thread.state = state
-    this.emit(thread.id, { kind: 'state', state })
   }
 
   private scenarioFor(text: string, images: number): Scenario {
@@ -279,7 +277,6 @@ export class FakeBackend implements ThreadBackend {
     const turn = new AbortController()
     thread.turn = turn
     const started = Date.now()
-    this.setState(thread, 'running')
     // Claude Code announces the session at the start of every turn.
     this.emit(thread.id, {
       kind: 'init',
@@ -301,7 +298,6 @@ export class FakeBackend implements ThreadBackend {
       if (error instanceof ScriptedFailure) {
         thread.turn = undefined
         this.emit(thread.id, { kind: 'error', message: error.message })
-        this.setState(thread, 'error')
         return
       }
       if (!(error instanceof Interrupted)) throw error
@@ -316,8 +312,6 @@ export class FakeBackend implements ThreadBackend {
       durationMs: Date.now() - started,
       text: ''
     })
-    // The turn is over, but the thread is not idle while something runs alongside.
-    if (thread.tasks.size > 0) this.setState(thread, 'background')
     this.settle(thread)
   }
 
@@ -372,12 +366,10 @@ export class FakeBackend implements ThreadBackend {
           }
           thread.pending.set(requestId, (allow) => {
             settle()
-            this.setState(thread, thread.pending.size > 0 ? 'waiting' : 'running')
             resolve(allow)
           })
           signal.addEventListener('abort', onAbort, { once: true })
           this.emit(thread.id, { kind: 'approval', requestId, toolName, input, title })
-          this.setState(thread, 'waiting')
         }),
       startTask: (patch, steps, summary) => {
         let done = 0
@@ -420,10 +412,7 @@ export class FakeBackend implements ThreadBackend {
     if (thread.turn || thread.tasks.size > 0) return
     const followUp = thread.followUp
     thread.followUp = undefined
-    if (!followUp) {
-      this.setState(thread, 'idle')
-      return
-    }
+    if (!followUp) return
     thread.queue = thread.queue.then(() => this.runTurn(thread, (s) => s.say(followUp())))
   }
 }

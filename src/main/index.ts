@@ -1,12 +1,15 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import type { IpcMainEvent, IpcMainInvokeEvent } from 'electron'
+import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { PermissionModeName, SmokeReport, SmokeRun, StartThreadOptions } from '../shared/types'
+import type { PermissionModeName, SmokeReport, SmokeRun } from '../shared/types'
 import { FakeBackend } from './backend/fake'
 import { SdkBackend } from './backend/sdk'
-import type { ThreadBackend, ThreadEventSink } from './backend/types'
-import { checkImages } from './validate'
+import type { ThreadEventSink } from './backend/types'
+import { Store } from './store'
+import { ThreadService } from './thread-service'
+import { checkImages, checkStartOptions } from './validate'
 
 let mainWindow: BrowserWindow | undefined
 
@@ -21,7 +24,46 @@ const toWindow: ThreadEventSink = (threadId, event) => {
  * tests. A packaged app ignores it: what you install always runs real threads.
  */
 const useFake = !app.isPackaged && process.env.AMORIDE_BACKEND === 'fake'
-const threads: ThreadBackend = useFake ? new FakeBackend(toWindow) : new SdkBackend(toWindow)
+
+/** AMORIDE_USER_DATA puts everything the app keeps in another folder, for tests. */
+const dataDir = process.env.AMORIDE_USER_DATA
+if (dataDir) app.setPath('userData', dataDir)
+
+/**
+ * The thread list is kept in a file in the app's own data folder. Two cases
+ * keep it in memory only, so they never touch the real list: a smoke run, and
+ * the fake backend when no data folder was given.
+ */
+function storePath(): string {
+  if (process.env.AMORIDE_SMOKE || (useFake && !dataDir)) return ':memory:'
+  const folder = app.getPath('userData')
+  mkdirSync(folder, { recursive: true })
+  return join(folder, 'amoride.db')
+}
+
+function openStore(): Store {
+  try {
+    return new Store(storePath())
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    dialog.showErrorBox('AmorIDE cannot open its thread list', reason)
+    app.exit(1)
+    throw error
+  }
+}
+
+const store = openStore()
+const threads = new ThreadService({
+  store,
+  createBackend: (sink) => (useFake ? new FakeBackend(sink) : new SdkBackend(sink)),
+  toWindow,
+  idleHoldMs: 300
+})
+
+function shutDown(): void {
+  threads.closeAll()
+  store.close()
+}
 
 /** Only the app's own window may call the main process. */
 function assertTrusted(event: IpcMainInvokeEvent | IpcMainEvent): void {
@@ -47,7 +89,10 @@ function registerIpc(): void {
     const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] })
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
-  handle('thread:start', (options: StartThreadOptions) => threads.start(options))
+  handle('thread:list', () => threads.list())
+  handle('thread:start', (options: unknown) => threads.create(checkStartOptions(options)))
+  handle('thread:open', (threadId: string) => threads.open(threadId))
+  handle('thread:close', (threadId: string) => threads.close(threadId))
   handle('thread:send', (threadId: string, text: string, images?: unknown) =>
     threads.send(threadId, text, checkImages(images))
   )
@@ -86,7 +131,7 @@ function runSmoke(window: BrowserWindow): void {
     assertTrusted(event)
     clearTimeout(timeout)
     console.log('SMOKE_RESULT ' + JSON.stringify(report))
-    threads.closeAll()
+    shutDown()
     app.exit(report.ok ? 0 : 1)
   })
   window.webContents.once('did-finish-load', () => {
@@ -140,9 +185,13 @@ void app.whenReady().then(() => {
   })
 })
 
-app.on('window-all-closed', () => {
-  threads.closeAll()
-  if (process.platform !== 'darwin') app.quit()
-})
+// One window, and the conversation on screen lives in it: closing it quits the app,
+// on macOS too. The thread list is kept and comes back at the next start.
+app.on('window-all-closed', () => app.quit())
 
-app.on('before-quit', () => threads.closeAll())
+let shutDownDone = false
+app.on('before-quit', () => {
+  if (shutDownDone) return
+  shutDownDone = true
+  shutDown()
+})

@@ -23,6 +23,8 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const env = { ...process.env }
 delete env.ELECTRON_RUN_AS_NODE
 delete env.AMORIDE_SMOKE
+// The app's thread list goes to a folder of this run, not to the real one.
+env.AMORIDE_USER_DATA = join(shotDir, 'app-data')
 // Leave out the user's own settings: their allow rules would approve the Write
 // below before the approval card is ever asked.
 env.AMORIDE_SETTING_SOURCES = 'project,local'

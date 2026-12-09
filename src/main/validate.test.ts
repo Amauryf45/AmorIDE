@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_IMAGE_BASE64, MAX_IMAGES, checkImages } from './validate'
+import { MAX_IMAGE_BASE64, MAX_IMAGES, checkImages, checkStartOptions } from './validate'
 
 const png = { mediaType: 'image/png', base64: 'AAAA' }
 
@@ -29,5 +29,40 @@ describe('checkImages', () => {
     expect(() => checkImages('nope')).toThrow('could not be read')
     expect(() => checkImages([null])).toThrow('could not be read')
     expect(() => checkImages([{ mediaType: 'image/png' }])).toThrow('could not be read')
+  })
+})
+
+describe('checkStartOptions', () => {
+  it('accepts a full path and a name, and trims both', () => {
+    expect(checkStartOptions({ cwd: ' /work/demo ', title: ' Demo ' })).toEqual({
+      cwd: '/work/demo',
+      title: 'Demo',
+      resume: undefined,
+      permissionMode: undefined
+    })
+    expect(
+      checkStartOptions({ cwd: '/work/demo', title: 'Demo', resume: 's1', permissionMode: 'plan' })
+    ).toMatchObject({ resume: 's1', permissionMode: 'plan' })
+  })
+
+  it('cuts a name that is too long', () => {
+    const options = checkStartOptions({ cwd: '/work/demo', title: 'x'.repeat(500) })
+    expect(options.title).toHaveLength(200)
+  })
+
+  it('refuses a folder that is missing or not a full path', () => {
+    expect(() => checkStartOptions({ title: 'Demo' })).toThrow('Choose a folder')
+    expect(() => checkStartOptions({ cwd: 'demo', title: 'Demo' })).toThrow('Choose a folder')
+    expect(() => checkStartOptions(null)).toThrow('Choose a folder')
+  })
+
+  it('refuses a thread without a name, a broken session id, and an unknown mode', () => {
+    expect(() => checkStartOptions({ cwd: '/work/demo', title: '  ' })).toThrow('needs a name')
+    expect(() => checkStartOptions({ cwd: '/work/demo', title: 'Demo', resume: 7 })).toThrow(
+      'could not be read'
+    )
+    expect(() =>
+      checkStartOptions({ cwd: '/work/demo', title: 'Demo', permissionMode: 'anything' })
+    ).toThrow('not known')
   })
 })

@@ -8,7 +8,8 @@ import type {
   TaskKind,
   TaskStatus,
   ThreadEvent,
-  ThreadState
+  ThreadState,
+  ThreadSummary
 } from '../../shared/types'
 
 export interface SessionFacts {
@@ -73,6 +74,11 @@ export interface ThreadView {
   cwd: string
   title: string
   state: ThreadState
+  /**
+   * False for a thread kept from an earlier run whose messages are not in the
+   * window yet. It is listed, and opened when it is selected.
+   */
+  loaded: boolean
   mode?: string
   items: Item[]
   streaming: string
@@ -87,10 +93,21 @@ export interface ThreadView {
 
 export type Action =
   | { type: 'created'; id: string; cwd: string; title: string }
+  /** The threads the app remembers, as listed when the window starts. */
+  | { type: 'listed'; threads: ThreadSummary[] }
+  /** A thread kept from an earlier run was opened and never had a turn. */
+  | { type: 'opened'; id: string }
+  | { type: 'removed'; id: string }
   | { type: 'userMessage'; id: string; text: string; images: string[] }
   | { type: 'mode'; id: string; mode: string }
   | { type: 'stopRequested'; id: string }
-  | { type: 'history'; id: string; history: SessionHistory }
+  | {
+      type: 'history'
+      id: string
+      history: SessionHistory
+      /** The app was closed while this thread was working. */
+      wasInterrupted?: boolean
+    }
   | { type: 'note'; id: string; text: string; tone: 'quiet' | 'error' }
   | { type: 'event'; id: string; event: ThreadEvent; at: number }
 
@@ -99,6 +116,7 @@ export const STATE_LABEL: Record<ThreadState, string> = {
   running: 'Working',
   waiting: 'Needs you',
   background: 'Background work',
+  interrupted: 'Interrupted',
   error: 'Stopped on an error'
 }
 
@@ -307,6 +325,28 @@ function applyEvent(thread: ThreadView, event: ThreadEvent, at: number): ThreadV
   }
 }
 
+function emptyThread(
+  id: string,
+  cwd: string,
+  title: string,
+  state: ThreadState,
+  loaded: boolean
+): ThreadView {
+  return {
+    id,
+    cwd,
+    title,
+    state,
+    loaded,
+    items: [],
+    streaming: '',
+    approvals: [],
+    tasks: [],
+    stopRequested: false,
+    rawTypes: {}
+  }
+}
+
 function update(
   threads: ThreadView[],
   id: string,
@@ -318,21 +358,19 @@ function update(
 export function reducer(threads: ThreadView[], action: Action): ThreadView[] {
   switch (action.type) {
     case 'created':
-      return [
-        ...threads,
-        {
-          id: action.id,
-          cwd: action.cwd,
-          title: action.title,
-          state: 'idle',
-          items: [],
-          streaming: '',
-          approvals: [],
-          tasks: [],
-          stopRequested: false,
-          rawTypes: {}
-        }
-      ]
+      return [...threads, emptyThread(action.id, action.cwd, action.title, 'idle', true)]
+    case 'listed': {
+      // A thread already in the window keeps what it shows.
+      const known = new Set(threads.map((thread) => thread.id))
+      const added = action.threads
+        .filter((summary) => !known.has(summary.id))
+        .map((summary) => emptyThread(summary.id, summary.cwd, summary.title, summary.state, false))
+      return [...threads, ...added]
+    }
+    case 'opened':
+      return update(threads, action.id, (t) => ({ ...t, loaded: true }))
+    case 'removed':
+      return threads.filter((thread) => thread.id !== action.id)
     case 'userMessage':
       return update(threads, action.id, (t) => ({
         ...t,
@@ -357,10 +395,18 @@ export function reducer(threads: ThreadView[], action: Action): ThreadView[] {
           return { kind: 'user', text: item.text, images: [], pastImages: item.images }
         return item
       })
-      const after: Item = { kind: 'note', tone: 'quiet', text: 'Resumed here.' }
+      const after: Item[] = [{ kind: 'note', tone: 'quiet', text: 'Resumed here.' }]
+      if (action.wasInterrupted) {
+        after.unshift({
+          kind: 'note',
+          tone: 'quiet',
+          text: 'AmorIDE was closed while this thread was working. Its last turn may be unfinished.'
+        })
+      }
       return update(threads, action.id, (t) => ({
         ...t,
-        items: [...before, ...past, after, ...t.items]
+        loaded: true,
+        items: [...before, ...past, ...after, ...t.items]
       }))
     }
     case 'note':

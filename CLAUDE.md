@@ -22,7 +22,9 @@ npm run test:app     # builds, then drives the real window on the fake backend
 
 A new behaviour of the window gets a test in `tests/app/`, with a scenario in the fake backend (`src/main/backend/fake.ts`) when it needs one. Tests never call Claude.
 
-`scripts/ui-check.mjs`, `scripts/ui-check-extras.mjs` and `scripts/probe.mjs` make real Claude calls on the machine's login. They show that Claude Code still behaves as the fake assumes. Run them at a milestone exit, for an SDK upgrade, or when a change touches `src/main/backend/sdk.ts`, and say how many calls were made. `scripts/ui-check-slash.mjs` starts Claude Code but sends nothing.
+`scripts/ui-check.mjs`, `scripts/ui-check-extras.mjs` and `scripts/probe.mjs` make real Claude calls on the machine's login. `scripts/ui-check-restart.mjs` does the same for a restart in the middle of a turn. They show that Claude Code still behaves as the fake assumes. Run them at a milestone exit, for an SDK upgrade, or when a change touches `src/main/backend/sdk.ts`, and say how many calls were made. `scripts/ui-check-slash.mjs` starts Claude Code but sends nothing.
+
+Tests and scripts never touch the real thread list: `AMORIDE_USER_DATA=<folder>` moves everything the app keeps, and the fake backend keeps its list in memory unless that is set.
 
 A shell started by VS Code sets `ELECTRON_RUN_AS_NODE`, which breaks Electron. The scripts remove it; by hand, prefix with `env -u ELECTRON_RUN_AS_NODE`.
 
@@ -37,7 +39,7 @@ A shell started by VS Code sets `ELECTRON_RUN_AS_NODE`, which breaks Electron. T
 
 ## Layout
 
-- `src/main/` runs with full access: windows and IPC (`index.ts`), checks on what the window sends (`validate.ts`), and the thread backends in `backend/` (`types.ts` is the interface, `sdk.ts` runs Claude Code, `fake.ts` replays scripts for tests).
+- `src/main/` runs with full access: windows and IPC (`index.ts`), checks on what the window sends (`validate.ts`), what is kept between runs (`store.ts`: pointers only, never message text), threads as a list that survives a restart (`thread-service.ts`), and the thread backends in `backend/` (`types.ts` is the interface, `sdk.ts` runs Claude Code, `fake.ts` replays scripts for tests, `state.ts` works out each thread's state from what a backend reports). A backend never sets a state itself.
 - `src/preload/` is the bridge.
 - `src/renderer/src/` is the UI. `model.ts` holds what the window knows about a thread and how events change it: pure functions, tested in `model.test.ts`.
 - `src/shared/types.ts` holds the plain-data types that cross between them.

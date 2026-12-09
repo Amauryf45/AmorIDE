@@ -7,20 +7,48 @@ import type {
   ThreadEvent
 } from '../../shared/types'
 
-/** Where a backend sends everything that happens in a thread. */
+/** Where the window is told what happens in a thread. */
 export type ThreadEventSink = (threadId: string, event: ThreadEvent) => void
 
 /**
+ * Things a backend reports that the window never sees. They exist so the
+ * state of a thread can be worked out in one place (state.ts).
+ */
+export type BackendFact =
+  /** A message from the user was queued. */
+  | { kind: 'sent' }
+  /** The thread itself is producing output that is not shown, such as thinking. */
+  | { kind: 'activity' }
+  /** The backend's own full list of subagents and background commands still running. */
+  | { kind: 'tasks_running'; ids: string[] }
+  /** The backend ended the thread without an error. */
+  | { kind: 'closed' }
+  /** The thread was busy when the app was last closed. */
+  | { kind: 'restored' }
+  /** A thread kept from an earlier run was started again. */
+  | { kind: 'reopened' }
+
+/** What a backend reports. It never reports a state: state.ts works that out. */
+export type BackendEvent = Exclude<ThreadEvent, { kind: 'state' }> | BackendFact
+
+/** Where a backend sends everything that happens in a thread. */
+export type BackendEventSink = (threadId: string, event: BackendEvent) => void
+
+/**
  * Everything the app can do with Claude threads. The rest of the app depends
- * on this and never on how threads are run.
+ * on this and never on how threads are run. A backend reports what happens to
+ * the sink it was given, and leaves the thread's state to state.ts.
  *
  * Two implementations: the Claude Agent SDK (sdk.ts), and a fake that replays
  * scripted threads (fake.ts) so tests never call Claude. A third one, the real
  * Claude CLI in a terminal, is the fallback named in the plan.
  */
 export interface ThreadBackend {
-  /** Starts a thread, or continues a past session when `resume` is given. Returns the thread id. */
-  start(options: StartThreadOptions): Promise<string>
+  /**
+   * Starts a thread, or continues a past session when `resume` is given.
+   * Returns the thread id: `threadId` when one is given, a new one otherwise.
+   */
+  start(options: StartThreadOptions, threadId?: string): Promise<string>
   /** Queues a message. It is handled after any turn already running. */
   send(threadId: string, text: string, images?: ImageAttachment[]): void
   /** Stops the turn that is running. */
@@ -33,6 +61,8 @@ export interface ThreadBackend {
   /** Past sessions of a folder, most recent first. */
   listSessions(dir: string): Promise<SessionSummary[]>
   history(dir: string, sessionId: string): Promise<SessionHistory>
+  /** Ends one thread. Its conversation stays wherever the backend keeps it. */
+  close(threadId: string): void
   /** Ends every thread. Called when the app quits. */
   closeAll(): void
 }

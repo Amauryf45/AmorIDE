@@ -5,8 +5,9 @@
  * 'background' means the turn is over but subagents or background commands of
  * the thread are still running. The thread starts a new turn by itself when
  * they finish.
+ * 'interrupted' means the app was closed while the thread was busy.
  */
-export type ThreadState = 'idle' | 'running' | 'waiting' | 'background' | 'error'
+export type ThreadState = 'idle' | 'running' | 'waiting' | 'background' | 'interrupted' | 'error'
 
 export type ImageMediaType = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'
 
@@ -60,6 +61,8 @@ export type PermissionModeName =
 
 export interface StartThreadOptions {
   cwd: string
+  /** The name shown in the thread list. */
+  title: string
   /** Session id of an existing Claude Code session to continue. */
   resume?: string
   /** Left out: Claude Code picks the mode from the user's settings. */
@@ -107,6 +110,24 @@ export type ThreadEvent =
   /** Any SDK message the spike does not render yet. Kept to see what comes through. */
   | { kind: 'raw'; type: string; subtype?: string }
 
+/** One thread of the list, as the app knows it without its messages. */
+export interface ThreadSummary {
+  id: string
+  title: string
+  cwd: string
+  state: ThreadState
+  /** False for a thread kept from an earlier run and not opened yet in this one. */
+  awake: boolean
+}
+
+/** What comes back from opening a thread kept from an earlier run. */
+export interface OpenedThread {
+  /** Its past messages. Null when it never had a turn, or when they could not be read. */
+  history: SessionHistory | null
+  /** Why the past messages could not be read. The thread itself is open. */
+  historyError?: string
+}
+
 export interface ThreadEventEnvelope {
   threadId: string
   event: ThreadEvent
@@ -150,7 +171,16 @@ export interface SmokeReport {
 export interface AmorApi {
   homeDir(): Promise<string>
   pickFolder(): Promise<string | null>
+  /** Every thread the app remembers, including those from earlier runs. */
+  listThreads(): Promise<ThreadSummary[]>
   startThread(options: StartThreadOptions): Promise<string>
+  /**
+   * Starts a thread kept from an earlier run and returns its past messages.
+   * Sends nothing to Claude.
+   */
+  openThread(threadId: string): Promise<OpenedThread>
+  /** Removes a thread from the list. Its conversation stays in Claude Code's history. */
+  closeThread(threadId: string): Promise<void>
   send(threadId: string, text: string, images?: ImageAttachment[]): Promise<void>
   interrupt(threadId: string): Promise<void>
   stopTask(threadId: string, taskId: string): Promise<void>

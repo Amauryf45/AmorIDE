@@ -3,7 +3,7 @@
 // Makes a handful of small Claude calls.
 //
 //   npx electron-vite build
-//   node scripts/ui-check-extras.mjs <empty work folder> <screenshot folder>
+//   node scripts/ui-check-extras.mjs <empty work folder> <screenshot folder> [--only-subagents]
 
 import { _electron as electron } from 'playwright-core'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -11,7 +11,8 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { flatPng } from './lib/png.mjs'
 
-const [workDirArg, shotDirArg] = process.argv.slice(2)
+const [workDirArg, shotDirArg, flag] = process.argv.slice(2)
+const onlySubagents = flag === '--only-subagents'
 if (!workDirArg || !shotDirArg) {
   console.error('Usage: node scripts/ui-check-extras.mjs <empty work folder> <screenshot folder>')
   process.exit(2)
@@ -33,6 +34,8 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const env = { ...process.env }
 delete env.ELECTRON_RUN_AS_NODE
 delete env.AMORIDE_SMOKE
+// The app's thread list goes to a folder of this run, not to the real one.
+env.AMORIDE_USER_DATA = join(shotDir, 'app-data')
 // Project settings only, so the run does not depend on the user's own rules.
 env.AMORIDE_SETTING_SOURCES = 'project,local'
 
@@ -83,35 +86,48 @@ try {
   await page.getByTestId('new-thread').click()
   await page.getByTestId('composer-input').waitFor()
 
-  // 1. A skill, run by typing its name after a slash.
-  await send('/hello-probe 7')
-  await settle(120_000)
-  results.skillRan = (await streamText()).includes('SKILL_PROBE_OK 7')
-  await shot('1-skill')
+  // Every change of the thread's state, with the time since the first one.
+  await page.evaluate(() => {
+    const el = document.querySelector('[data-testid="thread-state"]')
+    window.__states = []
+    new MutationObserver(() => {
+      window.__states.push([el.getAttribute('data-state'), Math.round(performance.now())])
+    }).observe(el, { attributes: true, attributeFilter: ['data-state'] })
+  })
 
-  // 2. A pasted image. The paste event is built by hand: a red square.
-  const png = flatPng(96, [220, 30, 30]).toString('base64')
-  await page.evaluate((base64) => {
-    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
-    const file = new File([bytes], 'red.png', { type: 'image/png' })
-    const data = new DataTransfer()
-    data.items.add(file)
-    const box = document.querySelector('[data-testid="composer-input"]')
-    box.focus()
-    box.dispatchEvent(
-      new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })
-    )
-  }, png)
-  await page.getByTestId('attachments').locator('img').first().waitFor({ timeout: 10_000 })
-  results.thumbnailBeforeSending = true
-  await page.getByTestId('composer-input').fill('What colour is this image? Answer with one word.')
-  await shot('2-image-attached')
-  await page.getByTestId('composer-input').press('Enter')
-  await settle(120_000)
-  results.imageShownInMessage = (await page.locator('.turn-images img').count()) === 1
-  results.attachmentsClearedAfterSend = (await page.getByTestId('attachments').count()) === 0
-  results.claudeSawRed = /\bred\b/i.test(await streamText())
-  await shot('3-image-answered')
+  // 1. A skill, run by typing its name after a slash.
+  if (!onlySubagents) {
+    await send('/hello-probe 7')
+    await settle(120_000)
+    results.skillRan = (await streamText()).includes('SKILL_PROBE_OK 7')
+    await shot('1-skill')
+
+    // 2. A pasted image. The paste event is built by hand: a red square.
+    const png = flatPng(96, [220, 30, 30]).toString('base64')
+    await page.evaluate((base64) => {
+      const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
+      const file = new File([bytes], 'red.png', { type: 'image/png' })
+      const data = new DataTransfer()
+      data.items.add(file)
+      const box = document.querySelector('[data-testid="composer-input"]')
+      box.focus()
+      box.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })
+      )
+    }, png)
+    await page.getByTestId('attachments').locator('img').first().waitFor({ timeout: 10_000 })
+    results.thumbnailBeforeSending = true
+    await page
+      .getByTestId('composer-input')
+      .fill('What colour is this image? Answer with one word.')
+    await shot('2-image-attached')
+    await page.getByTestId('composer-input').press('Enter')
+    await settle(120_000)
+    results.imageShownInMessage = (await page.locator('.turn-images img').count()) === 1
+    results.attachmentsClearedAfterSend = (await page.getByTestId('attachments').count()) === 0
+    results.claudeSawRed = /\bred\b/i.test(await streamText())
+    await shot('3-image-answered')
+  }
 
   // 3. Two subagents and a background command.
   const seen = { maxRunning: 0, states: new Set(), shotTaken: false }
@@ -153,12 +169,17 @@ try {
   results.subagents.maxRunningAtOnce = seen.maxRunning
   results.subagents.statesSeen = [...seen.states]
   results.finalReplyShown = (await streamText()).includes('ALL DONE')
+  // How long each state lasted, in order: shows any short "idle" between two turns.
+  results.stateTimeline = await page.evaluate(() =>
+    window.__states.map(([state, at], index, all) => [
+      state,
+      index + 1 < all.length ? all[index + 1][1] - at : null
+    ])
+  )
   await shot('5-subagents-done')
 
   results.ok =
-    results.skillRan &&
-    results.imageShownInMessage &&
-    results.claudeSawRed &&
+    (onlySubagents || (results.skillRan && results.imageShownInMessage && results.claudeSawRed)) &&
     results.subagents.cards >= 3 &&
     results.subagents.statuses.every((status) => status === 'completed') &&
     results.subagents.sendButtonInsideConversation &&

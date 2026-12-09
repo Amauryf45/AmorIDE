@@ -63,6 +63,16 @@ A third check covers the `/` menu (list, filter, keys, click). It sends nothing,
 node scripts/ui-check-slash.mjs /some/empty/folder /folder/for/screenshots
 ```
 
+A fourth check closes the app in the middle of a turn, restarts it, and resumes the interrupted thread (two Claude calls):
+
+```bash
+node scripts/ui-check-restart.mjs /some/empty/folder /folder/for/screenshots
+```
+
+## What the app keeps
+
+The thread list is kept in `amoride.db`, in the app's data folder (`~/Library/Application Support/amoride/` when run with `npm run dev`). It holds each thread's name, folder, Claude Code session id and last state. It never holds message text: the conversation stays in Claude Code's own session files. Closing the window quits the app; the list comes back at the next start.
+
 ## Probes
 
 Small experiments against the SDK, without the UI. Each prints JSON and makes real Claude calls.

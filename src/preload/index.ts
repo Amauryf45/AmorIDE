@@ -7,7 +7,10 @@ import type { AmorApi, SmokeRun, ThreadEventEnvelope } from '../shared/types'
 const api: AmorApi = {
   homeDir: () => ipcRenderer.invoke('app:homeDir'),
   pickFolder: () => ipcRenderer.invoke('app:pickFolder'),
+  listThreads: () => ipcRenderer.invoke('thread:list'),
   startThread: (options) => ipcRenderer.invoke('thread:start', options),
+  openThread: (threadId) => ipcRenderer.invoke('thread:open', threadId),
+  closeThread: (threadId) => ipcRenderer.invoke('thread:close', threadId),
   send: (threadId, text, images) => ipcRenderer.invoke('thread:send', threadId, text, images),
   stopTask: (threadId, taskId) => ipcRenderer.invoke('thread:stopTask', threadId, taskId),
   interrupt: (threadId) => ipcRenderer.invoke('thread:interrupt', threadId),

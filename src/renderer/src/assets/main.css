@@ -276,6 +276,11 @@ details[open] > summary::before {
   background: var(--error);
 }
 
+.thread-row[data-state='interrupted']::before {
+  background: var(--needs-you);
+  opacity: 0.55;
+}
+
 /* Broken rail: the thread itself is quiet, work goes on beside it. */
 .thread-row[data-state='background']::before {
   background: repeating-linear-gradient(to bottom, var(--working) 0 4px, transparent 4px 8px);
@@ -327,6 +332,10 @@ details[open] > summary::before {
 
 .state[data-state='background'] {
   color: var(--working);
+}
+
+.state[data-state='interrupted'] {
+  color: var(--needs-you);
 }
 
 .thread-side {
@@ -409,6 +418,34 @@ details[open] > summary::before {
   gap: 16px;
   padding: 10px 24px;
   border-bottom: 1px solid var(--line);
+}
+
+.pane-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: none;
+}
+
+.pane-actions button {
+  font-size: 13px;
+  padding: 3px 10px;
+}
+
+/* A thread kept from an earlier run, before its messages are in the window. */
+.asleep {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  max-width: 56ch;
+}
+
+.asleep p {
+  margin: 0;
+}
+
+.composer[hidden] {
+  display: none;
 }
 
 .pane-title {

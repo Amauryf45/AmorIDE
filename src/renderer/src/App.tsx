@@ -30,6 +30,12 @@ const MAX_IMAGES = 5
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 const SLASH_MENU_ID = 'slash-menu'
 
+/** The message of an error, without the wrapping Electron adds to errors from the main process. */
+function reasonOf(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error)
+  return text.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+}
+
 interface Attachment {
   id: string
   mediaType: ImageMediaType
@@ -112,6 +118,10 @@ function App(): React.JSX.Element {
   const [home, setHome] = useState('')
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [sessionsNote, setSessionsNote] = useState<string>()
+  const [startNote, setStartNote] = useState<string>()
+  // Why a thread kept from an earlier run could not be opened, per thread.
+  const [openErrors, setOpenErrors] = useState<Record<string, string>>({})
+  const opening = useRef(new Set<string>())
   const [draft, setDraft] = useState('')
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [attachNote, setAttachNote] = useState<string>()
@@ -144,6 +154,11 @@ function App(): React.JSX.Element {
       setHome(dir)
       setFolder((current) => current || dir)
     })
+  }, [])
+
+  // The threads the app remembers from earlier runs come back in the list.
+  useEffect(() => {
+    void window.api.listThreads().then((listed) => dispatch({ type: 'listed', threads: listed }))
   }, [])
 
   // A clock for the running time shown on each subagent. It only ticks while one runs.
@@ -191,7 +206,7 @@ function App(): React.JSX.Element {
     window.api.onSmokeRun(async (run) => {
       smoke.current = { deltas: 0, text: '', rawTypes: {} }
       try {
-        const id = await window.api.startThread({ cwd: run.cwd })
+        const id = await window.api.startThread({ cwd: run.cwd, title: 'Smoke test' })
         smoke.current.threadId = id
         dispatch({ type: 'created', id, cwd: run.cwd, title: 'Smoke test' })
         setActiveId(id)
@@ -225,13 +240,16 @@ function App(): React.JSX.Element {
   const startThread = async (resume?: SessionSummary): Promise<void> => {
     const cwd = folder.trim()
     if (!cwd) return
-    const id = await window.api.startThread({ cwd, resume: resume?.sessionId })
-    dispatch({
-      type: 'created',
-      id,
-      cwd,
-      title: resume ? resume.title : `New thread in ${folderName(cwd)}`
-    })
+    const title = resume ? resume.title : `New thread in ${folderName(cwd)}`
+    setStartNote(undefined)
+    let id: string
+    try {
+      id = await window.api.startThread({ cwd, title, resume: resume?.sessionId })
+    } catch (error) {
+      setStartNote(`The thread was not started: ${reasonOf(error)}`)
+      return
+    }
+    dispatch({ type: 'created', id, cwd, title })
     stickToBottom.current = true
     setActiveId(id)
     if (!resume) return
@@ -247,6 +265,65 @@ function App(): React.JSX.Element {
         text: `Past messages could not be loaded: ${reason}. The thread itself still has them.`
       })
     }
+  }
+
+  /** Starts a thread kept from an earlier run and brings its past messages into the window. */
+  const openThread = async (id: string, wasInterrupted: boolean): Promise<void> => {
+    if (opening.current.has(id)) return
+    opening.current.add(id)
+    setOpenErrors((current) => {
+      const next = { ...current }
+      delete next[id]
+      return next
+    })
+    try {
+      const opened = await window.api.openThread(id)
+      if (opened.history) {
+        dispatch({ type: 'history', id, history: opened.history, wasInterrupted })
+      } else {
+        dispatch({ type: 'opened', id })
+      }
+      if (opened.historyError) {
+        dispatch({
+          type: 'note',
+          id,
+          tone: 'error',
+          text: `Past messages could not be loaded: ${opened.historyError}. The thread itself still has them.`
+        })
+      }
+    } catch (error) {
+      setOpenErrors((current) => ({ ...current, [id]: reasonOf(error) }))
+    } finally {
+      opening.current.delete(id)
+    }
+  }
+
+  // A remembered thread is opened when it is selected. One that was interrupted
+  // waits for a click on Resume, and one that failed to open waits for "Try again".
+  const toOpen =
+    active && !active.loaded && active.state !== 'interrupted' && !openErrors[active.id]
+      ? active.id
+      : undefined
+  useEffect(() => {
+    if (toOpen) void openThread(toOpen, false)
+  }, [toOpen])
+
+  const closeThread = async (): Promise<void> => {
+    if (!active) return
+    const id = active.id
+    try {
+      await window.api.closeThread(id)
+    } catch (error) {
+      dispatch({
+        type: 'note',
+        id,
+        tone: 'error',
+        text: `The thread was not closed: ${reasonOf(error)}`
+      })
+      return
+    }
+    setActiveId(undefined)
+    dispatch({ type: 'removed', id })
   }
 
   const browse = async (): Promise<void> => {
@@ -418,6 +495,11 @@ function App(): React.JSX.Element {
           <button type="submit" className="primary" data-testid="new-thread">
             Start a thread
           </button>
+          {startNote && (
+            <p className="note error" data-testid="start-note">
+              {startNote}
+            </p>
+          )}
         </form>
 
         <nav className="threads" aria-label="Threads">
@@ -428,6 +510,7 @@ function App(): React.JSX.Element {
               <button
                 key={t.id}
                 className="thread-row"
+                data-testid="thread-row"
                 data-state={t.state}
                 aria-current={t.id === activeId ? 'true' : undefined}
                 onClick={() => {
@@ -485,9 +568,24 @@ function App(): React.JSX.Element {
                     : active.cwd}
                 </span>
               </div>
-              <span className="state" data-state={active.state} data-testid="thread-state">
-                {STATE_LABEL[active.state]}
-              </span>
+              <div className="pane-actions">
+                <span className="state" data-state={active.state} data-testid="thread-state">
+                  {STATE_LABEL[active.state]}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void closeThread()}
+                  disabled={busy || active.state === 'background'}
+                  title={
+                    busy || active.state === 'background'
+                      ? 'Stop the thread first.'
+                      : "Removes this thread from the list. The conversation stays in Claude Code's history, under past sessions."
+                  }
+                  data-testid="close-thread"
+                >
+                  Close thread
+                </button>
+              </div>
             </header>
 
             <div className={active.tasks.length > 0 ? 'pane-body with-tasks' : 'pane-body'}>
@@ -499,7 +597,43 @@ function App(): React.JSX.Element {
                   data-testid="messages"
                 >
                   <div className="column">
-                    {active.items.length === 0 && !active.streaming && (
+                    {!active.loaded && (
+                      <div className="asleep" data-testid="asleep">
+                        {openErrors[active.id] ? (
+                          <>
+                            <p className="note error">
+                              This thread could not be opened: {openErrors[active.id]}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void openThread(active.id, active.state === 'interrupted')
+                              }
+                            >
+                              Try again
+                            </button>
+                          </>
+                        ) : active.state === 'interrupted' ? (
+                          <>
+                            <p>
+                              AmorIDE was closed while this thread was working. Resume opens it with
+                              its messages. Nothing is sent to Claude until you write.
+                            </p>
+                            <button
+                              type="button"
+                              className="primary"
+                              onClick={() => void openThread(active.id, true)}
+                              data-testid="resume"
+                            >
+                              Resume
+                            </button>
+                          </>
+                        ) : (
+                          <p className="quiet">Opening this thread.</p>
+                        )}
+                      </div>
+                    )}
+                    {active.loaded && active.items.length === 0 && !active.streaming && (
                       <p className="quiet">Write the first message below.</p>
                     )}
                     {active.items.map((item, index) => {
@@ -583,6 +717,7 @@ function App(): React.JSX.Element {
                 <form
                   className="composer"
                   data-testid="composer"
+                  hidden={!active.loaded}
                   onSubmit={(e) => {
                     e.preventDefault()
                     void send()

@@ -58,7 +58,7 @@ Three parts, as in Pylon:
 Seams that keep parts replaceable (each is an interface with one implementation in R1):
 
 - **ThreadBackend:** start, resume, send, interrupt, answer an approval, list sessions, event stream. R1 implementation: Agent SDK. Fallback: real Claude CLI in a terminal plus hooks. Tests use a fake backend, so they never call Claude.
-- **Thread state machine:** a pure function from backend events to one of: running, waiting for me, idle, done, interrupted, error. The SDK has no "idle" event, so it is computed.
+- **Thread state machine:** a pure function from backend events to one of: working, needs me, background work, idle, interrupted, error (spec T1). The SDK has no "idle" event, so it is computed.
 - **TaskSource:** reads tasks through a mapping. R1 ships the contract mapping and the legacy bold-line reader. M3 adds Claude-written mappings.
 - **Workspace:** a name, one or more root folders, a task mapping, and its own layout. Every thread, terminal and open file belongs to exactly one workspace from the first commit.
 

@@ -19,7 +19,11 @@ export interface AppWindow {
   messages(): Promise<string>
 }
 
-export async function launch(): Promise<AppWindow> {
+/**
+ * Starts the app. With `userData`, what the app keeps between runs goes to that
+ * folder, so a second launch on it is a restart. Without it, nothing is kept.
+ */
+export async function launch(userData?: string): Promise<AppWindow> {
   const env: Record<string, string> = {}
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined) env[key] = value
@@ -28,6 +32,8 @@ export async function launch(): Promise<AppWindow> {
   delete env.ELECTRON_RUN_AS_NODE
   delete env.AMORIDE_SMOKE
   env.AMORIDE_BACKEND = 'fake'
+  delete env.AMORIDE_USER_DATA
+  if (userData) env.AMORIDE_USER_DATA = userData
 
   const app = await electron.launch({ args: ['.'], cwd: repoRoot, env })
   const page = await app.firstWindow()

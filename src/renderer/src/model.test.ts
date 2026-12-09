@@ -325,3 +325,53 @@ describe('what the user does', () => {
     expect(threads.map((t) => t.state)).toEqual(['idle', 'running'])
   })
 })
+
+describe('threads kept from an earlier run', () => {
+  const listed: Action = {
+    type: 'listed',
+    threads: [
+      { id: 'old', title: 'Old one', cwd: CWD, state: 'interrupted', awake: false },
+      { id: 't', title: 'Demo, as the app knows it', cwd: CWD, state: 'idle', awake: true }
+    ]
+  }
+
+  it('join the list without their messages, and leave a thread already shown as it is', () => {
+    const threads = [
+      { type: 'created', id: 't', cwd: CWD, title: 'Demo' } as Action,
+      { type: 'userMessage', id: 't', text: 'Hello', images: [] } as Action,
+      listed
+    ].reduce(reducer, [])
+    expect(threads.map((t) => [t.id, t.title, t.state, t.loaded, t.items.length])).toEqual([
+      ['t', 'Demo', 'idle', true, 1],
+      ['old', 'Old one', 'interrupted', false, 0]
+    ])
+  })
+
+  it('are loaded once their past messages arrive, with a word on the unfinished turn', () => {
+    const [thread] = [
+      listed,
+      {
+        type: 'history',
+        id: 'old',
+        wasInterrupted: true,
+        history: { omitted: 0, items: [{ kind: 'assistant', text: 'Old answer' }] }
+      } as Action
+    ].reduce(reducer, [])
+    expect(thread.loaded).toBe(true)
+    expect(thread.items.map((item) => ('text' in item ? item.text : item.kind))).toEqual([
+      'Old answer',
+      'AmorIDE was closed while this thread was working. Its last turn may be unfinished.',
+      'Resumed here.'
+    ])
+  })
+
+  it('are loaded too when they never had a turn', () => {
+    const [thread] = [listed, { type: 'opened', id: 'old' } as Action].reduce(reducer, [])
+    expect(thread).toMatchObject({ loaded: true, items: [] })
+  })
+
+  it('leave the list when closed', () => {
+    const threads = [listed, { type: 'removed', id: 'old' } as Action].reduce(reducer, [])
+    expect(threads.map((t) => t.id)).toEqual(['t'])
+  })
+})

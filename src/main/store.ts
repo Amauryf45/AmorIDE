@@ -1,0 +1,194 @@
+// What the IDE itself remembers between two runs: workspaces, and for each
+// thread where it lives, which Claude Code session it is, and its last state.
+//
+// Never stored here: message text, tool input, images, credentials. The
+// conversation stays in Claude Code's own session files; this store only
+// points to it by session id.
+
+import { DatabaseSync } from 'node:sqlite'
+import type { ThreadState } from '../shared/types'
+
+export interface Workspace {
+  id: string
+  name: string
+}
+
+export interface StoredThread {
+  id: string
+  workspaceId: string
+  title: string
+  /** The folder the thread works in. */
+  cwd: string
+  /** The Claude Code session that holds the conversation. Null until the first turn. */
+  sessionId: string | null
+  /** The task this thread is about, when one was chosen. */
+  taskId: string | null
+  /** The state the thread was last known to be in. */
+  lastState: ThreadState
+  createdAt: number
+  updatedAt: number
+}
+
+/** The workspace every thread goes to until there is a way to choose one. */
+export const MAIN_WORKSPACE: Workspace = { id: 'main', name: 'Main' }
+
+/**
+ * Each entry brings the file from one version to the next. Entries are only
+ * ever added at the end: a store written by an older app is brought up to date
+ * when it is opened.
+ */
+const MIGRATIONS: string[] = [
+  `CREATE TABLE workspaces (
+     id TEXT PRIMARY KEY,
+     name TEXT NOT NULL,
+     position INTEGER NOT NULL
+   ) STRICT;
+   CREATE TABLE threads (
+     id TEXT PRIMARY KEY,
+     workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+     title TEXT NOT NULL,
+     cwd TEXT NOT NULL,
+     session_id TEXT,
+     task_id TEXT,
+     last_state TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL
+   ) STRICT;
+   INSERT INTO workspaces (id, name, position) VALUES ('${MAIN_WORKSPACE.id}', '${MAIN_WORKSPACE.name}', 0);`
+]
+
+interface ThreadRow {
+  id: string
+  workspace_id: string
+  title: string
+  cwd: string
+  session_id: string | null
+  task_id: string | null
+  last_state: string
+  created_at: number
+  updated_at: number
+}
+
+function fromRow(row: ThreadRow): StoredThread {
+  return {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    title: row.title,
+    cwd: row.cwd,
+    sessionId: row.session_id,
+    taskId: row.task_id,
+    lastState: row.last_state as ThreadState,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  }
+}
+
+export class Store {
+  private readonly db: DatabaseSync
+
+  /** `path` is a file, or ":memory:" for a store that is gone when the app quits. */
+  constructor(
+    path: string,
+    private readonly now: () => number = Date.now
+  ) {
+    this.db = new DatabaseSync(path)
+    this.db.exec('PRAGMA foreign_keys = ON')
+    this.migrate()
+  }
+
+  private migrate(): void {
+    const row = this.db.prepare('PRAGMA user_version').get() as { user_version: number }
+    const version = row.user_version
+    if (version > MIGRATIONS.length) {
+      throw new Error(
+        'This store was written by a newer AmorIDE. Update the app, or move the store file away.'
+      )
+    }
+    for (let next = version; next < MIGRATIONS.length; next++) {
+      this.db.exec('BEGIN')
+      try {
+        this.db.exec(MIGRATIONS[next])
+        this.db.exec(`PRAGMA user_version = ${next + 1}`)
+        this.db.exec('COMMIT')
+      } catch (error) {
+        this.db.exec('ROLLBACK')
+        throw error
+      }
+    }
+  }
+
+  workspaces(): Workspace[] {
+    return this.db
+      .prepare('SELECT id, name FROM workspaces ORDER BY position, name')
+      .all() as unknown as Workspace[]
+  }
+
+  /** Every thread, oldest first. */
+  threads(): StoredThread[] {
+    const rows = this.db
+      .prepare('SELECT * FROM threads ORDER BY created_at, rowid')
+      .all() as unknown as ThreadRow[]
+    return rows.map(fromRow)
+  }
+
+  thread(id: string): StoredThread | undefined {
+    const row = this.db.prepare('SELECT * FROM threads WHERE id = ?').get(id) as
+      ThreadRow | undefined
+    return row ? fromRow(row) : undefined
+  }
+
+  addThread(thread: {
+    id: string
+    workspaceId: string
+    title: string
+    cwd: string
+    sessionId?: string
+  }): StoredThread {
+    const at = this.now()
+    this.db
+      .prepare(
+        `INSERT INTO threads (id, workspace_id, title, cwd, session_id, last_state, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'idle', ?, ?)`
+      )
+      .run(
+        thread.id,
+        thread.workspaceId,
+        thread.title,
+        thread.cwd,
+        thread.sessionId ?? null,
+        at,
+        at
+      )
+    return this.thread(thread.id)!
+  }
+
+  setSession(id: string, sessionId: string): void {
+    this.db
+      .prepare(
+        'UPDATE threads SET session_id = ?, updated_at = ? WHERE id = ? AND session_id IS NOT ?'
+      )
+      .run(sessionId, this.now(), id, sessionId)
+  }
+
+  setLastState(id: string, state: ThreadState): void {
+    this.db
+      .prepare('UPDATE threads SET last_state = ?, updated_at = ? WHERE id = ? AND last_state != ?')
+      .run(state, this.now(), id, state)
+  }
+
+  /** Links the thread to a task, or removes the link with null. */
+  linkTask(id: string, taskId: string | null): void {
+    this.db
+      .prepare('UPDATE threads SET task_id = ?, updated_at = ? WHERE id = ?')
+      .run(taskId, this.now(), id)
+  }
+
+  /** Forgets the thread. Its conversation stays in Claude Code's session files. */
+  removeThread(id: string): void {
+    this.db.prepare('DELETE FROM threads WHERE id = ?').run(id)
+  }
+
+  close(): void {
+    this.db.close()
+  }
+}

@@ -10,7 +10,7 @@ Pain: prompting Claude from ~7 (up to 15) VS Code tabs. Lost among threads, task
 
 | #   | When...                                              | I want...                                                                       | So that...                               |
 | --- | ---------------------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------- |
-| J1  | I have several Claude threads open                   | each thread labeled with its task and state (running, waiting for me, done)     | I open the right one first time          |
+| J1  | I have several Claude threads open                   | each thread labeled with its task and state (working, needs me, idle)           | I open the right one first time          |
 | J2  | tasks are spread over Jira, Git and local plan files | one visual board with status, subtasks, progress and the linked thread          | I know where we stand at a glance        |
 | J3  | Claude gives me a command to run                     | it pre-filled in a terminal, in the right folder, with fields for placeholders  | I only press Enter                       |
 | J4  | Claude mentions a file                               | one click to open or reveal it                                                  | I don't hunt for it                      |
@@ -69,12 +69,18 @@ Workspaces (J8)
 
 Threads (J1)
 
-- T1. The IDE SHALL list all threads of the workspace with title, linked task, state (running, waiting for me, idle, done) and last activity.
+- T1. The IDE SHALL list all threads of the workspace with title, linked task, state and last activity. The states are (changed 2026-12-09; the first list was running, waiting for me, idle, done):
+  - working: a turn is running.
+  - needs me: an approval is asked and not answered. This wins over working.
+  - background work: the turn is over, but a subagent or a background command of the thread still runs. The thread starts a new turn by itself when it ends.
+  - idle: nothing runs. There is no separate "done": a thread whose turn ended is idle.
+  - interrupted: the app was closed while the thread was busy (see T6).
+  - error: the backend failed. Later events do not hide it.
 - T2. WHEN a thread starts waiting for approval, its state SHALL change in under [1 s] and an approval card SHALL show the tool and its input.
 - T3. WHEN I open a thread started in VS Code, the IDE SHALL resume it with its full history.
 - T4. WHEN I create a thread, the IDE SHALL ask me to link a task or choose "no task". The link SHALL stay editable later, and SHALL be offerable again when a matching task is created or updated.
 - T5. WHEN I click Stop, the thread SHALL interrupt in under [2 s].
-- T6. WHEN the app restarts, formerly running threads SHALL show as "interrupted" with a Resume button.
+- T6. WHEN the app restarts, the thread list SHALL come back, and threads that were working, waiting for me or in background work SHALL show as "interrupted" with a Resume button. Resume reopens the thread with its history and does not send anything.
 
 Tasks (J2)
 

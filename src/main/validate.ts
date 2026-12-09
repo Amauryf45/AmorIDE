@@ -1,7 +1,43 @@
 // Checks on what the window sends. The window shows Claude output and Markdown
 // files, so the main process does not trust it to have checked anything.
 
-import type { ImageAttachment } from '../shared/types'
+import { isAbsolute } from 'node:path'
+import type { ImageAttachment, PermissionModeName, StartThreadOptions } from '../shared/types'
+
+const MODES: readonly string[] = [
+  'default',
+  'acceptEdits',
+  'bypassPermissions',
+  'plan',
+  'dontAsk',
+  'auto'
+] satisfies PermissionModeName[]
+const MAX_TITLE = 200
+
+/** Throws a message fit to show to the user when a thread cannot be started as asked. */
+export function checkStartOptions(options: unknown): StartThreadOptions {
+  const asked = (options ?? {}) as Record<string, unknown>
+  const { cwd, title, resume, permissionMode } = asked
+  if (typeof cwd !== 'string' || !isAbsolute(cwd.trim())) {
+    throw new Error('Choose a folder for the thread, as a full path.')
+  }
+  if (typeof title !== 'string' || !title.trim()) throw new Error('The thread needs a name.')
+  if (resume !== undefined && (typeof resume !== 'string' || !resume)) {
+    throw new Error('The session to continue could not be read.')
+  }
+  if (
+    permissionMode !== undefined &&
+    (typeof permissionMode !== 'string' || !MODES.includes(permissionMode))
+  ) {
+    throw new Error('This permission mode is not known.')
+  }
+  return {
+    cwd: cwd.trim(),
+    title: title.trim().slice(0, MAX_TITLE),
+    resume,
+    permissionMode: permissionMode as PermissionModeName | undefined
+  }
+}
 
 const IMAGE_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 export const MAX_IMAGES = 5

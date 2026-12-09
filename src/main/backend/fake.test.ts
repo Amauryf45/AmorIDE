@@ -1,11 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ThreadEvent, ThreadState } from '../../shared/types'
 import { FAKE_COMMANDS, FAKE_HISTORY, FAKE_SESSION, FakeBackend } from './fake'
+import { StateTracker } from './state'
 
 type Kind = ThreadEvent['kind']
 type Of<K extends Kind> = Extract<ThreadEvent, { kind: K }>
 
-/** A fake backend that plays as fast as it can, and everything one thread emitted. */
+/**
+ * A fake backend that plays as fast as it can, and everything the window would
+ * be told about one thread: what the backend reports, plus the states.
+ */
 function setup(): {
   backend: FakeBackend
   events: ThreadEvent[]
@@ -14,7 +18,8 @@ function setup(): {
   until: (what: string, test: () => boolean) => Promise<void>
 } {
   const events: ThreadEvent[] = []
-  const backend = new FakeBackend((_threadId, event) => events.push(event), { stepMs: 0 })
+  const tracker = new StateTracker((_threadId, event) => events.push(event))
+  const backend = new FakeBackend(tracker.sink, { stepMs: 0 })
   open.push(backend)
   const of = <K extends Kind>(kind: K): Of<K>[] =>
     events.filter((event): event is Of<K> => event.kind === kind)
@@ -52,7 +57,7 @@ const said = (events: ThreadEvent[]): string[] =>
 describe('a plain message', () => {
   it('is answered in pieces, then whole, and the thread goes back to idle', async () => {
     const { backend, events, of, states, until } = setup()
-    const id = await backend.start({ cwd: '/work/demo' })
+    const id = await backend.start({ cwd: '/work/demo', title: 'Demo' })
     backend.send(id, 'hello there')
     await until('idle again', () => states().at(-1) === 'idle')
 
@@ -69,7 +74,7 @@ describe('a plain message', () => {
 
   it('says how many images came with it', async () => {
     const { backend, events, states, until } = setup()
-    const id = await backend.start({ cwd: '/work/demo' })
+    const id = await backend.start({ cwd: '/work/demo', title: 'Demo' })
     backend.send(id, 'look', [{ mediaType: 'image/png', base64: 'AAAA' }])
     await until('idle again', () => states().at(-1) === 'idle')
     expect(said(events)).toEqual(['You said: look I see 1 image.'])
@@ -77,7 +82,7 @@ describe('a plain message', () => {
 
   it('waits for the turn before it when the thread is busy', async () => {
     const { backend, events, of, until } = setup()
-    const id = await backend.start({ cwd: '/work/demo' })
+    const id = await backend.start({ cwd: '/work/demo', title: 'Demo' })
     backend.send(id, 'first')
     backend.send(id, 'second')
     await until('two results', () => of('result').length === 2)
@@ -88,7 +93,7 @@ describe('a plain message', () => {
 describe('a thread', () => {
   it('gets the list of commands shortly after it starts, before any message', async () => {
     const { backend, of, until } = setup()
-    await backend.start({ cwd: '/work/demo' })
+    await backend.start({ cwd: '/work/demo', title: 'Demo' })
     await until('commands', () => of('commands').length === 1)
     expect(of('commands')[0].commands).toEqual(FAKE_COMMANDS)
   })
@@ -98,7 +103,11 @@ describe('a thread', () => {
     expect(await backend.listSessions()).toEqual([FAKE_SESSION])
     expect(await backend.history('/work/demo', FAKE_SESSION.sessionId)).toEqual(FAKE_HISTORY)
 
-    const id = await backend.start({ cwd: '/work/demo', resume: FAKE_SESSION.sessionId })
+    const id = await backend.start({
+      cwd: '/work/demo',
+      title: 'Demo',
+      resume: FAKE_SESSION.sessionId
+    })
     backend.send(id, 'still there?')
     await until('init', () => of('init').length === 1)
     expect(of('init')[0].sessionId).toBe(FAKE_SESSION.sessionId)
@@ -111,7 +120,7 @@ describe('a thread', () => {
 
   it('ends in the error state when the backend fails', async () => {
     const { backend, of, states, until } = setup()
-    const id = await backend.start({ cwd: '/work/demo' })
+    const id = await backend.start({ cwd: '/work/demo', title: 'Demo' })
     backend.send(id, 'scenario: failure')
     await until('error', () => states().at(-1) === 'error')
     expect(of('error')).toHaveLength(1)
@@ -122,7 +131,7 @@ describe('a thread', () => {
 describe('an approval', () => {
   it('holds the thread in "waiting" until it is allowed', async () => {
     const { backend, events, of, states, until } = setup()
-    const id = await backend.start({ cwd: '/work/demo' })
+    const id = await backend.start({ cwd: '/work/demo', title: 'Demo' })
     backend.send(id, 'scenario: approval')
     await until('approval asked', () => of('approval').length === 1)
 
@@ -144,7 +153,7 @@ describe('an approval', () => {
 
   it('tells Claude when it is denied', async () => {
     const { backend, events, of, states, until } = setup()
-    const id = await backend.start({ cwd: '/work/demo' })
+    const id = await backend.start({ cwd: '/work/demo', title: 'Demo' })
     backend.send(id, 'scenario: approval')
     await until('approval asked', () => of('approval').length === 1)
     backend.resolveApproval(id, of('approval')[0].requestId, false)
@@ -154,7 +163,7 @@ describe('an approval', () => {
 
   it('is not asked when the permission mode allows edits', async () => {
     const { backend, events, of, states, until } = setup()
-    const id = await backend.start({ cwd: '/work/demo' })
+    const id = await backend.start({ cwd: '/work/demo', title: 'Demo' })
     await backend.setPermissionMode(id, 'acceptEdits')
     backend.send(id, 'scenario: approval')
     await until('idle again', () => states().at(-1) === 'idle')
@@ -165,7 +174,7 @@ describe('an approval', () => {
 
   it('is withdrawn when the turn is stopped while it waits', async () => {
     const { backend, of, states, until } = setup()
-    const id = await backend.start({ cwd: '/work/demo' })
+    const id = await backend.start({ cwd: '/work/demo', title: 'Demo' })
     backend.send(id, 'scenario: approval')
     await until('approval asked', () => of('approval').length === 1)
     await backend.interrupt(id)
@@ -178,7 +187,7 @@ describe('an approval', () => {
 describe('Stop', () => {
   it('ends a running turn early', async () => {
     const { backend, of, states, until } = setup()
-    const id = await backend.start({ cwd: '/work/demo' })
+    const id = await backend.start({ cwd: '/work/demo', title: 'Demo' })
     backend.send(id, 'scenario: long')
     await until('some output', () => of('delta').length > 10)
     await backend.interrupt(id)
@@ -193,7 +202,7 @@ describe('Stop', () => {
 
   it('does nothing on a thread that is not running', async () => {
     const { backend, events } = setup()
-    const id = await backend.start({ cwd: '/work/demo' })
+    const id = await backend.start({ cwd: '/work/demo', title: 'Demo' })
     await backend.interrupt(id)
     expect(events.filter((event) => event.kind !== 'commands')).toEqual([])
   })
@@ -202,13 +211,13 @@ describe('Stop', () => {
 describe('subagents and background commands', () => {
   it('outlive the turn, and the thread speaks again by itself when they end', async () => {
     const { backend, events, of, states, until } = setup()
-    const id = await backend.start({ cwd: '/work/demo' })
+    const id = await backend.start({ cwd: '/work/demo', title: 'Demo' })
     backend.send(id, 'scenario: subagents')
-    await until('idle at the end', () => states().at(-1) === 'idle')
+    await until('the second turn to end', () => of('result').length === 2)
 
-    // The turn ended while they ran: not idle, and no message from the user woke it.
-    expect(states()).toEqual(['running', 'background', 'running', 'idle'])
-    expect(of('result')).toHaveLength(2)
+    // The turn ended while they ran: not idle. When the last one ended the thread
+    // was idle for a moment, then started a turn with no message from the user.
+    expect(states()).toEqual(['running', 'background', 'idle', 'running', 'idle'])
     expect(said(events)).toEqual(['Both are running. I will report when they finish.', 'ALL DONE'])
 
     const patches = of('task').map((event) => event.patch)
@@ -228,22 +237,23 @@ describe('subagents and background commands', () => {
   })
 
   it("report a subagent's tool calls under the tool call that started it", async () => {
-    const { backend, of, states, until } = setup()
-    const id = await backend.start({ cwd: '/work/demo' })
+    const { backend, of, until } = setup()
+    const id = await backend.start({ cwd: '/work/demo', title: 'Demo' })
     backend.send(id, 'scenario: subagents')
-    await until('idle at the end', () => states().at(-1) === 'idle')
+    await until('the second turn to end', () => of('result').length === 2)
     const fromSubagents = of('assistant').filter((event) => event.fromSubagent)
     expect(fromSubagents).toMatchObject([{ parentToolUseId: 'tool-a' }])
   })
 
   it('can be stopped one by one', async () => {
     const { backend, events, of, states, until } = setup()
-    const id = await backend.start({ cwd: '/work/demo' })
+    const id = await backend.start({ cwd: '/work/demo', title: 'Demo' })
     backend.send(id, 'scenario: slow subagent')
     await until('background', () => states().at(-1) === 'background')
 
     await backend.stopTask(id, 'task-slow')
-    await until('idle at the end', () => states().at(-1) === 'idle')
+    await until('the second turn to end', () => of('result').length === 2)
+    expect(states().at(-1)).toBe('idle')
     expect(of('task').at(-1)?.patch).toMatchObject({ id: 'task-slow', status: 'stopped' })
     expect(said(events).at(-1)).toBe('The subagent was stopped.')
   })
