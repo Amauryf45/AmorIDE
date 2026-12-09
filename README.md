@@ -2,7 +2,7 @@
 
 A personal desktop IDE built around Claude threads: threads with live state, a task board, terminals, file navigation.
 
-**Status:** M0 spike in progress. The code here answers feasibility questions and may be rewritten in M1. Findings are in [docs/m0-findings.md](docs/m0-findings.md).
+**Status:** M1 (threads and task board) in progress since 2026-12-09. The M0 spike answered the feasibility questions; its findings are in [docs/m0-findings.md](docs/m0-findings.md). The plan is in [docs/plan.md](docs/plan.md), with one file per task under [docs/subtasks/](docs/subtasks/).
 
 ## Run
 
@@ -19,6 +19,12 @@ Threads run through the Claude Agent SDK, which starts Claude Code as a subproce
 - `src/preload/` is the bridge: the only functions the UI can call.
 - `src/renderer/` is the UI. It is sandboxed and has no Node access. `model.ts` holds what the window knows about each thread and how events change it; `TaskPanel.tsx` shows subagents and background commands; `SlashMenu.tsx` is the list that opens when a message starts with `/`.
 - `src/shared/` holds the types that cross between them.
+
+## Checks without Claude
+
+```bash
+npm run check   # lint, typecheck and the logic tests
+```
 
 ## Smoke check
 
