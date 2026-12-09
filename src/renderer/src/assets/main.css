@@ -1,0 +1,1072 @@
+/*
+  AmorIDE spike look.
+  A plum-ink dark, warm text, rose for what belongs to the user.
+  The one loud thing is thread state: a coloured rail on every thread row,
+  and a filled amber label when a thread needs you.
+*/
+
+:root {
+  --ink: #1b1722;
+  --panel: #221d2b;
+  --raised: #2c2637;
+  --line: #3b3449;
+  --text: #ece7f1;
+  --quiet: #a59db3;
+  --rose: #f07a9a;
+  --rose-ink: #2a0f18;
+  --working: #6cc5d9;
+  --needs-you: #ffc857;
+  --needs-you-ink: #2b1f00;
+  --error: #ff8a7a;
+  --idle: #6f6880;
+
+  --sans: 'Atkinson Hyperlegible Next Variable', -apple-system, BlinkMacSystemFont, sans-serif;
+  --mono: 'Commit Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--ink);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.55;
+  overflow: hidden;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--rose) 35%, transparent);
+}
+
+.mono {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+.quiet {
+  color: var(--quiet);
+  font-size: 13px;
+  margin: 0;
+}
+
+/* Controls */
+
+button,
+select,
+input,
+textarea {
+  font: inherit;
+  color: var(--text);
+}
+
+button,
+select {
+  font-size: 13px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 5px 11px;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled),
+select:hover {
+  border-color: var(--quiet);
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+button.primary {
+  background: var(--rose);
+  border-color: var(--rose);
+  color: var(--rose-ink);
+  font-weight: 650;
+}
+
+button.stop {
+  border-color: var(--error);
+  color: var(--error);
+  background: transparent;
+  font-weight: 650;
+}
+
+input,
+textarea {
+  background: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 7px 9px;
+  width: 100%;
+  min-width: 0;
+}
+
+:is(button, select, input, textarea, summary):focus-visible {
+  outline: 2px solid var(--rose);
+  outline-offset: 1px;
+}
+
+pre {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  background: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: auto;
+  max-height: 260px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+/* Every expandable row uses the same small marker, which turns when it opens. */
+summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary::before {
+  content: '›';
+  flex: none;
+  width: 8px;
+  color: var(--idle);
+  transition: transform 0.12s ease;
+}
+
+details[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  summary::before {
+    transition: none;
+  }
+}
+
+/* The message box shows focus with its border: an outline that size would shout. */
+.composer textarea:focus-visible {
+  outline: none;
+  border-color: var(--rose);
+}
+
+/* Frame: the window never scrolls. Only the thread list and the stream do. */
+
+.app {
+  display: grid;
+  grid-template-columns: 292px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* Left rail */
+
+.rail {
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  padding: 16px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.brand {
+  font-size: 19px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  padding: 0 6px;
+}
+
+.new-thread {
+  display: grid;
+  gap: 6px;
+  padding: 0 6px;
+}
+
+.new-thread label {
+  font-size: 13px;
+  color: var(--quiet);
+}
+
+.folder-row {
+  display: flex;
+  gap: 6px;
+}
+
+.threads {
+  display: grid;
+  gap: 2px;
+  align-content: start;
+}
+
+.threads .quiet {
+  padding: 0 6px;
+}
+
+.thread-row,
+.session-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 7px 8px 7px 14px;
+}
+
+.thread-row:hover:not(:disabled),
+.session-row:hover:not(:disabled) {
+  background: var(--raised);
+  border-color: transparent;
+}
+
+.thread-row[aria-current='true'] {
+  background: var(--raised);
+  border-color: var(--line);
+}
+
+/* The state rail: the first thing the eye reads in the list. */
+.thread-row::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--idle);
+}
+
+.thread-row[data-state='running']::before {
+  background: var(--working);
+}
+
+.thread-row[data-state='waiting']::before {
+  background: var(--needs-you);
+}
+
+.thread-row[data-state='error']::before {
+  background: var(--error);
+}
+
+/* Broken rail: the thread itself is quiet, work goes on beside it. */
+.thread-row[data-state='background']::before {
+  background: repeating-linear-gradient(to bottom, var(--working) 0 4px, transparent 4px 8px);
+}
+
+.thread-title {
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thread-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.thread-folder {
+  color: var(--quiet);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.state {
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  color: var(--idle);
+}
+
+.state[data-state='running'] {
+  color: var(--working);
+}
+
+.state[data-state='waiting'] {
+  background: var(--needs-you);
+  color: var(--needs-you-ink);
+  border-radius: 4px;
+  padding: 0 6px;
+}
+
+.state[data-state='error'] {
+  color: var(--error);
+}
+
+.state[data-state='background'] {
+  color: var(--working);
+}
+
+.thread-side {
+  font-size: 12px;
+  color: var(--working);
+  white-space: nowrap;
+}
+
+.past {
+  margin-top: auto;
+  padding: 10px 6px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--quiet);
+}
+
+.past[open] {
+  display: grid;
+  gap: 6px;
+}
+
+.past > button {
+  justify-self: start;
+}
+
+.session-row {
+  padding-left: 8px;
+  color: var(--text);
+}
+
+/* Right pane */
+
+.pane {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Under the header: the conversation, and beside it the subagents when there are any. */
+.pane-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
+
+.pane-body.with-tasks {
+  grid-template-columns: minmax(0, 1fr) 320px;
+}
+
+.pane-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  min-width: 0;
+  min-height: 0;
+  container-type: inline-size;
+}
+
+/* When the conversation column is narrow, the hints go before the buttons do. */
+@container (max-width: 640px) {
+  .keys,
+  .unrendered {
+    display: none;
+  }
+}
+
+.empty {
+  grid-row: 1 / -1;
+  display: grid;
+  place-items: center;
+  color: var(--quiet);
+}
+
+.pane-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+.pane-title {
+  display: grid;
+  min-width: 0;
+}
+
+.pane-title h1 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.path {
+  color: var(--quiet);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stream {
+  overflow-y: auto;
+  min-height: 0;
+  padding: 22px 24px 28px;
+}
+
+/* minmax(0, 1fr) keeps one long unbroken line from widening the whole column. */
+.column {
+  max-width: 76ch;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+.turn-user {
+  background: var(--raised);
+  border-left: 3px solid var(--rose);
+  border-radius: 0 6px 6px 0;
+  padding: 9px 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-top: 8px;
+}
+
+.turn-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.turn-images img {
+  max-width: 220px;
+  max-height: 160px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  display: block;
+}
+
+.note {
+  margin: 0;
+  color: var(--quiet);
+  font-size: 12.5px;
+}
+
+.note.error {
+  color: var(--error);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.working {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--working);
+  font-size: 13px;
+}
+
+.pulse {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--working);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulse {
+    animation: none;
+  }
+}
+
+/* Tool calls and session details: one quiet line each, open on demand. */
+
+.tool summary,
+.session summary {
+  font-size: 13px;
+  color: var(--quiet);
+}
+
+.tool-name {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.tool-summary {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--quiet);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.session dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 16px;
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+
+.session dt {
+  color: var(--quiet);
+}
+
+.session dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Markdown written by Claude */
+
+.prose {
+  overflow-wrap: anywhere;
+}
+
+.prose > :first-child {
+  margin-top: 0;
+}
+
+.prose > :last-child {
+  margin-bottom: 0;
+}
+
+.prose p,
+.prose ul,
+.prose ol,
+.prose blockquote,
+.prose .table-scroll,
+.prose pre {
+  margin: 0 0 0.75em;
+}
+
+.prose h1,
+.prose h2,
+.prose h3,
+.prose h4 {
+  margin: 1.3em 0 0.45em;
+  line-height: 1.3;
+  font-weight: 700;
+}
+
+.prose h1 {
+  font-size: 1.3em;
+}
+
+.prose h2 {
+  font-size: 1.14em;
+}
+
+.prose h3,
+.prose h4 {
+  font-size: 1em;
+}
+
+.prose ul,
+.prose ol {
+  padding-left: 1.4em;
+}
+
+.prose li + li {
+  margin-top: 0.2em;
+}
+
+.prose a {
+  color: var(--rose);
+  text-underline-offset: 2px;
+}
+
+.prose code {
+  font-family: var(--mono);
+  font-size: 0.86em;
+  background: var(--raised);
+  border-radius: 4px;
+  padding: 0.1em 0.35em;
+}
+
+.prose pre {
+  max-height: none;
+}
+
+.prose pre code {
+  background: none;
+  padding: 0;
+  font-size: 12.5px;
+}
+
+.prose blockquote {
+  border-left: 3px solid var(--line);
+  padding-left: 12px;
+  color: var(--quiet);
+}
+
+.prose hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 1.2em 0;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.prose table {
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.prose th,
+.prose td {
+  border-bottom: 1px solid var(--line);
+  padding: 5px 14px 5px 0;
+  text-align: left;
+  vertical-align: top;
+}
+
+.prose th {
+  color: var(--quiet);
+  font-weight: 650;
+}
+
+/* Approvals sit just above the composer, where the hands already are. */
+
+.dock {
+  padding: 0 24px;
+  display: grid;
+  gap: 8px;
+  max-height: 45vh;
+  overflow-y: auto;
+}
+
+.approval {
+  max-width: 76ch;
+  background: var(--panel);
+  border: 1px solid var(--needs-you);
+  border-left-width: 3px;
+  border-radius: 0 6px 6px 0;
+  padding: 10px 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.approval-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+
+.approval details {
+  font-size: 13px;
+  color: var(--quiet);
+}
+
+.approval-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* Composer */
+
+.composer {
+  padding: 12px 24px 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.composer-field {
+  position: relative;
+  max-width: 76ch;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.composer textarea {
+  resize: none;
+  background: var(--panel);
+}
+
+/*
+  The "/" menu opens upward from the message box, over the conversation.
+  Two columns shared by every row: what you type, then what it does.
+*/
+
+.slash-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 5;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  display: grid;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  column-gap: 14px;
+  max-height: min(304px, 46vh);
+  overflow-y: auto;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 10px 28px rgb(10 7 15 / 55%);
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+.slash-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 13px;
+}
+
+.slash-option {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  padding: 5px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.slash-option[aria-selected='true'] {
+  background: var(--ink);
+}
+
+.slash-name,
+.slash-description {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slash-name {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.slash-option[aria-selected='true'] .slash-name {
+  color: var(--rose);
+}
+
+.slash-hint {
+  color: var(--idle);
+}
+
+.slash-description {
+  color: var(--quiet);
+}
+
+/* Claude Code's own commands, told apart from your skills. */
+.slash-origin {
+  margin-right: 8px;
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 11.5px;
+  color: var(--idle);
+}
+
+@container (max-width: 520px) {
+  .slash-menu {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .slash-description {
+    display: none;
+  }
+}
+
+.composer-bar {
+  max-width: 76ch;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mode {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--quiet);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.keys {
+  white-space: nowrap;
+}
+
+.unrendered {
+  white-space: nowrap;
+  cursor: help;
+}
+
+@media (max-width: 900px) {
+  .keys,
+  .unrendered {
+    display: none;
+  }
+}
+
+/* Images waiting to be sent */
+
+.attachments {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 76ch;
+}
+
+.attachments li {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+
+.attachments img {
+  height: 64px;
+  max-width: 120px;
+  object-fit: cover;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  display: block;
+}
+
+.attachments button {
+  font-size: 12px;
+  padding: 1px 7px;
+}
+
+/*
+  Subagents and background commands of the thread.
+  Each one is a row with the same state rail as a thread: you read the panel
+  the way you read the thread list.
+*/
+
+.tasks {
+  border-left: 1px solid var(--line);
+  background: var(--panel);
+  padding: 14px 12px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.tasks-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px 10px;
+}
+
+.tasks-head h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.tasks ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.task {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+  padding: 8px 8px 8px 16px;
+  border-radius: 6px;
+  background: var(--ink);
+}
+
+.task::before {
+  content: '';
+  position: absolute;
+  left: 6px;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--idle);
+}
+
+.task[data-status='running']::before {
+  background: var(--working);
+}
+
+.task[data-status='failed']::before {
+  background: var(--error);
+}
+
+.task-head {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.task-title {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.task-stop {
+  font-size: 12px;
+  padding: 1px 8px;
+  flex: none;
+}
+
+.task-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 12px;
+  color: var(--quiet);
+}
+
+.task-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 650;
+}
+
+.task-status[data-status='running'] {
+  color: var(--working);
+}
+
+.task-status[data-status='failed'] {
+  color: var(--error);
+}
+
+.task-activity {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-counters {
+  font-size: 12px;
+  color: var(--quiet);
+  font-variant-numeric: tabular-nums;
+}
+
+.task-steps,
+.task-report {
+  font-size: 12.5px;
+  color: var(--quiet);
+}
+
+.task-steps ol {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.task-steps li {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.task-children {
+  margin-top: 6px;
+  gap: 4px;
+}
+
+.task-children .task {
+  background: var(--panel);
+}
+
+.task-report .prose {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+/* Narrow window: the panel moves above the conversation and stays short. */
+@media (max-width: 1000px) {
+  .pane-body.with-tasks {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .pane-body.with-tasks .tasks {
+    grid-row: 1;
+    border-left: 0;
+    border-bottom: 1px solid var(--line);
+    max-height: 30vh;
+  }
+}
+
+/* Scrollbars that stay out of the way */
+
+.stream,
+.rail,
+.dock,
+.tasks,
+pre {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}

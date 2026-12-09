@@ -1,0 +1,79 @@
+# AmorIDE
+
+A personal desktop IDE built around Claude threads: threads with live state, a task board, terminals, file navigation.
+
+**Status:** M0 spike in progress. The code here answers feasibility questions and may be rewritten in M1. Findings are in [docs/m0-findings.md](docs/m0-findings.md).
+
+## Run
+
+```bash
+npm install
+npm run dev
+```
+
+Threads run through the Claude Agent SDK, which starts Claude Code as a subprocess. Login is handled by Claude Code itself (run `claude` once and log in). The app never reads or stores credentials.
+
+## Layout
+
+- `src/main/` runs with full access: threads (`threads.ts`), windows and IPC (`index.ts`).
+- `src/preload/` is the bridge: the only functions the UI can call.
+- `src/renderer/` is the UI. It is sandboxed and has no Node access. `model.ts` holds what the window knows about each thread and how events change it; `TaskPanel.tsx` shows subagents and background commands; `SlashMenu.tsx` is the list that opens when a message starts with `/`.
+- `src/shared/` holds the types that cross between them.
+
+## Smoke check
+
+Sends one prompt through the real UI path, prints what the UI received, and quits:
+
+```bash
+npx electron-vite build
+AMORIDE_SMOKE=1 AMORIDE_SMOKE_CWD=/some/empty/folder npx electron .
+```
+
+If it fails with `Cannot read properties of undefined (reading 'whenReady')`, the shell has `ELECTRON_RUN_AS_NODE` set (shells started by VS Code extensions do). Prefix the command with `env -u ELECTRON_RUN_AS_NODE`.
+
+## UI check
+
+Drives the real window like a person would: starts a thread, waits for the approval card and clicks Allow, checks that the header and the message box stay on screen on a long thread, and clicks Stop. It saves screenshots and makes three small Claude calls.
+
+```bash
+npx electron-vite build
+node scripts/ui-check.mjs /some/empty/folder /folder/for/screenshots
+```
+
+The check leaves out your own Claude Code settings (`AMORIDE_SETTING_SOURCES=project,local`). With them, an allow rule such as `Write` approves the tool call before the card is ever asked, and the check would wait forever.
+
+A second check covers a skill typed as text, a pasted image, and subagents with a background command:
+
+```bash
+node scripts/ui-check-extras.mjs /some/empty/folder /folder/for/screenshots
+```
+
+A third check covers the `/` menu (list, filter, keys, click). It sends nothing, so it makes no Claude call:
+
+```bash
+node scripts/ui-check-slash.mjs /some/empty/folder /folder/for/screenshots
+```
+
+## Probes
+
+Small experiments against the SDK, without the UI. Each prints JSON and makes real Claude calls.
+
+```bash
+node scripts/probe.mjs settings /a/project/folder   # what a session loads there
+node scripts/probe.mjs parity /some/empty/folder    # questions, plan mode, slash commands
+node scripts/probe.mjs resume /a/project/folder     # resumes a copy of a session, then deletes the copy
+node scripts/probe.mjs load /some/empty/folder 8    # eight threads at once, with memory
+node scripts/probe.mjs tasks /some/empty/folder     # what the SDK says about subagents and background commands
+node scripts/probe.mjs skill /some/empty/folder     # a skill typed as /name
+node scripts/probe.mjs image /some/empty/folder     # an image inside a message
+node scripts/probe.mjs commands /a/project/folder   # the list behind the "/" menu (no Claude call)
+```
+
+## Package
+
+Builds an unsigned `dist/mac-arm64/AmorIDE.app` for this machine:
+
+```bash
+npx electron-vite build
+CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac --dir
+```
