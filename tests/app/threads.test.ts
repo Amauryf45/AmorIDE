@@ -1,0 +1,204 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { launch, type AppWindow } from './window'
+
+let w: AppWindow
+
+beforeAll(async () => {
+  w = await launch()
+})
+
+afterAll(async () => {
+  await w?.app.close()
+})
+
+// Every test gets its own thread. Earlier threads stay in the list, as in real use.
+beforeEach(async () => {
+  await w.newThread()
+})
+
+describe('a conversation', () => {
+  it('shows the reply and goes back to idle', async () => {
+    await w.send('hello there')
+    await w.page.getByText('You said: hello there').waitFor()
+    await w.waitForState('idle')
+    expect(await w.messages()).toContain('hello there')
+    expect(await w.messages()).toMatch(/Done in \d+\.\d s/)
+  })
+
+  it('shows what failed when the backend fails', async () => {
+    await w.send('scenario: failure')
+    await w.waitForState('error')
+    expect(await w.messages()).toContain('The fake backend failed on purpose.')
+  })
+})
+
+describe('an approval (T2)', () => {
+  it('shows the tool and its input, and continues on Allow', async () => {
+    await w.send('scenario: approval')
+    const card = w.page.getByTestId('approval')
+    await card.waitFor()
+    expect(await w.state()).toBe('waiting')
+    expect(await card.innerText()).toContain('Claude wants to write hello.txt')
+    expect(await card.innerText()).toContain('hello.txt')
+
+    await w.page.getByTestId('allow').click()
+    await w.page.getByText('I wrote hello.txt.').waitFor()
+    await w.waitForState('idle')
+    expect(await card.count()).toBe(0)
+  })
+
+  it('tells Claude on Deny', async () => {
+    await w.send('scenario: approval')
+    await w.page.getByTestId('deny').click()
+    await w.page.getByText('I did not write the file.').waitFor()
+    await w.waitForState('idle')
+    expect(await w.page.getByTestId('approval').count()).toBe(0)
+  })
+
+  it('is not asked once the permission mode allows edits (P3)', async () => {
+    await w.send('hello')
+    await w.waitForState('idle')
+    await w.page.getByTestId('mode-select').selectOption('acceptEdits')
+    await w.send('scenario: approval')
+    await w.page.getByText('I wrote hello.txt.').waitFor()
+    expect(await w.page.getByTestId('approval').count()).toBe(0)
+  })
+})
+
+describe('Stop (T5)', () => {
+  it('ends the turn in under two seconds and says who stopped it', async () => {
+    await w.send('scenario: long')
+    await w.page.getByText('Line 20 of a long answer.').waitFor()
+
+    const clicked = Date.now()
+    await w.page.getByTestId('stop').click()
+    await w.waitForState('idle')
+    expect(Date.now() - clicked).toBeLessThan(2000)
+
+    expect(await w.messages()).toContain('You stopped this turn.')
+    expect(await w.messages()).not.toContain('The turn ended early')
+    expect(await w.page.getByTestId('stop').count()).toBe(0)
+  })
+
+  it('keeps the header and the message box on screen on a long thread', async () => {
+    await w.send('scenario: long')
+    await w.page.getByText('Line 60 of a long answer.').waitFor()
+    await w.page.getByTestId('stop').click()
+    await w.waitForState('idle')
+
+    const view = await w.page.evaluate(() => ({
+      window: window.innerHeight,
+      page: document.documentElement.scrollHeight,
+      header: document.querySelector('[data-testid="header"]')!.getBoundingClientRect().top,
+      composer: document.querySelector('[data-testid="composer"]')!.getBoundingClientRect().bottom
+    }))
+    expect(view.page).toBeLessThanOrEqual(view.window)
+    expect(view.header).toBeGreaterThanOrEqual(0)
+    expect(view.composer).toBeLessThanOrEqual(view.window)
+  })
+})
+
+describe('subagents and background commands (P6)', () => {
+  const cards = (): ReturnType<AppWindow['page']['locator']> => w.page.getByTestId('task-card')
+
+  it('shows each one in the panel, through "Background work", to the final reply', async () => {
+    await w.send('scenario: subagents')
+    await w.waitForState('background')
+    expect(await cards().count()).toBe(3)
+    expect(await w.page.getByTestId('tasks').innerText()).toContain('Count the files')
+
+    await w.page.getByText('ALL DONE').waitFor()
+    await w.waitForState('idle')
+    const statuses = await cards().evaluateAll((all) =>
+      all.map((c) => c.getAttribute('data-status'))
+    )
+    expect(statuses).toEqual(['completed', 'completed', 'completed'])
+    // The command a subagent started sits inside that subagent's card.
+    expect(await w.page.locator('.task-children [data-testid="task-card"]').count()).toBe(1)
+    // What a subagent did is in its card, not in the conversation.
+    expect(await w.page.locator('.task-steps').count()).toBe(1)
+    expect(await w.messages()).not.toContain('Subagent ·')
+  })
+
+  it('stops one subagent from its card', async () => {
+    await w.send('scenario: slow subagent')
+    await w.waitForState('background')
+    await cards().locator('.task-stop').click()
+    await w.page.getByText('The subagent was stopped.').waitFor()
+    await w.waitForState('idle')
+    expect(await cards().getAttribute('data-status')).toBe('stopped')
+  })
+})
+
+describe('a past session (T3)', () => {
+  it('is listed, and resumes with its history above the new messages', async () => {
+    await w.page.getByTestId('past-sessions').click()
+    await w.page.getByTestId('show-sessions').click()
+    await w.page.getByTestId('session-row').click()
+    await w.page.getByText('Resumed here.').waitFor()
+
+    const text = await w.messages()
+    expect(text).toContain('What is in this picture?')
+    expect(text).toContain('1 image sent with this message')
+    expect(text).toContain('A red square.')
+    expect(text).toContain('You stopped this turn.')
+
+    await w.send('still there?')
+    await w.page.getByText('You said: still there?').waitFor()
+    const after = await w.messages()
+    expect(after.indexOf('Resumed here.')).toBeLessThan(after.indexOf('You said: still there?'))
+  })
+})
+
+describe('the "/" menu (P5)', () => {
+  const options = (): ReturnType<AppWindow['page']['locator']> => w.page.getByTestId('slash-option')
+
+  it('lists commands before any message, filters, and completes the name', async () => {
+    await w.input.pressSequentially('/')
+    await options().first().waitFor()
+    expect(await options().count()).toBe(4)
+
+    await w.input.pressSequentially('hel')
+    expect(await options().count()).toBe(1)
+    await w.input.press('Enter')
+    expect(await w.input.inputValue()).toBe('/hello-probe ')
+    expect(await w.page.getByTestId('slash-menu').count()).toBe(0)
+    expect(await w.page.locator('.turn-user').count()).toBe(0)
+  })
+
+  it('sends a name typed in full, and closes on Esc without losing the text', async () => {
+    await w.input.pressSequentially('/rev')
+    await options().first().waitFor()
+    await w.input.press('Escape')
+    expect(await w.page.getByTestId('slash-menu').count()).toBe(0)
+    expect(await w.input.inputValue()).toBe('/rev')
+
+    await w.input.pressSequentially('iew')
+    await w.input.press('Enter')
+    await w.page.getByText('You said: /review').waitFor()
+  })
+})
+
+describe('a pasted image (P4)', () => {
+  it('shows before sending, goes with the message, and is cleared after', async () => {
+    await w.page.evaluate(() => {
+      // The smallest PNG there is: one transparent pixel.
+      const base64 =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABh6FO1AAAAABJRU5ErkJggg=='
+      const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
+      const data = new DataTransfer()
+      data.items.add(new File([bytes], 'pixel.png', { type: 'image/png' }))
+      const box = document.querySelector('[data-testid="composer-input"]') as HTMLTextAreaElement
+      box.focus()
+      box.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })
+      )
+    })
+    await w.page.getByTestId('attachments').locator('img').waitFor()
+
+    await w.send('look at this')
+    await w.page.getByText('You said: look at this I see 1 image.').waitFor()
+    expect(await w.page.locator('.turn-images img').count()).toBe(1)
+    expect(await w.page.getByTestId('attachments').count()).toBe(0)
+  })
+})

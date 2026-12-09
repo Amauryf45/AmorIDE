@@ -1,0 +1,58 @@
+import { _electron as electron } from 'playwright-core'
+import type { ElectronApplication, Locator, Page } from 'playwright-core'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
+
+/** The app window, running on the fake thread backend. */
+export interface AppWindow {
+  app: ElectronApplication
+  page: Page
+  input: Locator
+  /** Starts a thread in a made-up folder and waits for its message box. */
+  newThread(): Promise<void>
+  /** Types a message and presses Enter. */
+  send(text: string): Promise<void>
+  state(): Promise<string | null>
+  waitForState(state: string): Promise<void>
+  messages(): Promise<string>
+}
+
+export async function launch(): Promise<AppWindow> {
+  const env: Record<string, string> = {}
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined) env[key] = value
+  }
+  // Shells started by VS Code set this, and Electron then runs as plain Node.
+  delete env.ELECTRON_RUN_AS_NODE
+  delete env.AMORIDE_SMOKE
+  env.AMORIDE_BACKEND = 'fake'
+
+  const app = await electron.launch({ args: ['.'], cwd: repoRoot, env })
+  const page = await app.firstWindow()
+  const input = page.getByTestId('composer-input')
+  const threadState = page.getByTestId('thread-state')
+
+  return {
+    app,
+    page,
+    input,
+    newThread: async () => {
+      // The fake backend never touches the disk, so the folder need not exist.
+      await page.getByTestId('folder-input').fill('/work/demo')
+      await page.getByTestId('new-thread').click()
+      await input.waitFor()
+      await input.fill('')
+    },
+    send: async (text) => {
+      await input.fill(text)
+      await input.press('Enter')
+    },
+    state: () => threadState.getAttribute('data-state'),
+    waitForState: async (state) => {
+      await page.locator(`[data-testid="thread-state"][data-state="${state}"]`).waitFor()
+    },
+    messages: () => page.getByTestId('messages').innerText()
+  }
+}

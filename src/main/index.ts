@@ -2,22 +2,26 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import type { IpcMainEvent, IpcMainInvokeEvent } from 'electron'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type {
-  ImageAttachment,
-  PermissionModeName,
-  SmokeReport,
-  SmokeRun,
-  StartThreadOptions
-} from '../shared/types'
-import { ThreadManager } from './threads'
+import type { PermissionModeName, SmokeReport, SmokeRun, StartThreadOptions } from '../shared/types'
+import { FakeBackend } from './backend/fake'
+import { SdkBackend } from './backend/sdk'
+import type { ThreadBackend, ThreadEventSink } from './backend/types'
+import { checkImages } from './validate'
 
 let mainWindow: BrowserWindow | undefined
 
-const threads = new ThreadManager((threadId, event) => {
+const toWindow: ThreadEventSink = (threadId, event) => {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('thread:event', { threadId, event })
   }
-})
+}
+
+/**
+ * AMORIDE_BACKEND=fake replays scripted threads instead of running Claude, for
+ * tests. A packaged app ignores it: what you install always runs real threads.
+ */
+const useFake = !app.isPackaged && process.env.AMORIDE_BACKEND === 'fake'
+const threads: ThreadBackend = useFake ? new FakeBackend(toWindow) : new SdkBackend(toWindow)
 
 /** Only the app's own window may call the main process. */
 function assertTrusted(event: IpcMainInvokeEvent | IpcMainEvent): void {
@@ -44,8 +48,8 @@ function registerIpc(): void {
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
   handle('thread:start', (options: StartThreadOptions) => threads.start(options))
-  handle('thread:send', (threadId: string, text: string, images?: ImageAttachment[]) =>
-    threads.send(threadId, text, images)
+  handle('thread:send', (threadId: string, text: string, images?: unknown) =>
+    threads.send(threadId, text, checkImages(images))
   )
   handle('thread:stopTask', (threadId: string, taskId: string) =>
     threads.stopTask(threadId, taskId)

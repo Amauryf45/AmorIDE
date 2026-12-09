@@ -15,11 +15,14 @@ Read before working: [docs/plan.md](docs/plan.md) (milestones and method), [docs
 ## Checks
 
 ```bash
-npm run check        # lint, typecheck, logic tests. No Claude call.
-npx electron-vite build && node scripts/ui-check-slash.mjs <empty folder> <screenshot folder>   # window check, no Claude call
+npm run check        # lint, typecheck, logic tests, then window tests on the fake backend. No Claude call.
+npm test             # logic tests only (fast)
+npm run test:app     # builds, then drives the real window on the fake backend
 ```
 
-`scripts/ui-check.mjs`, `scripts/ui-check-extras.mjs` and `scripts/probe.mjs` make real Claude calls on the machine's login. Run them only when the change touches what they cover, and say how many calls were made.
+A new behaviour of the window gets a test in `tests/app/`, with a scenario in the fake backend (`src/main/backend/fake.ts`) when it needs one. Tests never call Claude.
+
+`scripts/ui-check.mjs`, `scripts/ui-check-extras.mjs` and `scripts/probe.mjs` make real Claude calls on the machine's login. They show that Claude Code still behaves as the fake assumes. Run them at a milestone exit, for an SDK upgrade, or when a change touches `src/main/backend/sdk.ts`, and say how many calls were made. `scripts/ui-check-slash.mjs` starts Claude Code but sends nothing.
 
 A shell started by VS Code sets `ELECTRON_RUN_AS_NODE`, which breaks Electron. The scripts remove it; by hand, prefix with `env -u ELECTRON_RUN_AS_NODE`.
 
@@ -34,11 +37,12 @@ A shell started by VS Code sets `ELECTRON_RUN_AS_NODE`, which breaks Electron. T
 
 ## Layout
 
-- `src/main/` runs with full access: the thread backend (`threads.ts`), windows and IPC (`index.ts`).
+- `src/main/` runs with full access: windows and IPC (`index.ts`), checks on what the window sends (`validate.ts`), and the thread backends in `backend/` (`types.ts` is the interface, `sdk.ts` runs Claude Code, `fake.ts` replays scripts for tests).
 - `src/preload/` is the bridge.
 - `src/renderer/src/` is the UI. `model.ts` holds what the window knows about a thread and how events change it: pure functions, tested in `model.test.ts`.
 - `src/shared/types.ts` holds the plain-data types that cross between them.
-- `scripts/` holds checks that drive the real window, and SDK probes.
+- `tests/app/` holds the window tests on the fake backend.
+- `scripts/` holds checks against real Claude, and SDK probes.
 
 ## Writing
 

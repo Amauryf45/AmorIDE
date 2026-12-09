@@ -15,7 +15,7 @@ Threads run through the Claude Agent SDK, which starts Claude Code as a subproce
 
 ## Layout
 
-- `src/main/` runs with full access: threads (`threads.ts`), windows and IPC (`index.ts`).
+- `src/main/` runs with full access: windows and IPC (`index.ts`) and the thread backends (`backend/`: the Claude Agent SDK one, and a fake that replays scripts for tests).
 - `src/preload/` is the bridge: the only functions the UI can call.
 - `src/renderer/` is the UI. It is sandboxed and has no Node access. `model.ts` holds what the window knows about each thread and how events change it; `TaskPanel.tsx` shows subagents and background commands; `SlashMenu.tsx` is the list that opens when a message starts with `/`.
 - `src/shared/` holds the types that cross between them.
@@ -23,8 +23,11 @@ Threads run through the Claude Agent SDK, which starts Claude Code as a subproce
 ## Checks without Claude
 
 ```bash
-npm run check   # lint, typecheck and the logic tests
+npm run check      # lint, typecheck, logic tests, then window tests
+npm run test:app   # only the window tests: Playwright drives the real window on a fake thread backend
 ```
+
+To click around the fake yourself: `AMORIDE_BACKEND=fake npm run dev`, then send `scenario: subagents`, `scenario: approval`, `scenario: long`, `scenario: slow subagent` or `scenario: failure`.
 
 ## Smoke check
 

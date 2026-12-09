@@ -19,9 +19,9 @@ import type {
   SlashCommandInfo,
   StartThreadOptions,
   TaskKind,
-  ThreadEvent,
   ThreadState
-} from '../shared/types'
+} from '../../shared/types'
+import type { ThreadBackend, ThreadEventSink } from './types'
 
 type Sdk = typeof import('@anthropic-ai/claude-agent-sdk')
 
@@ -133,11 +133,6 @@ function settingSourcesOverride(): Options['settingSources'] {
     .filter((part): part is (typeof known)[number] => (known as readonly string[]).includes(part))
 }
 
-const IMAGE_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
-const MAX_IMAGES = 5
-/** About 5 MB of image, counted in base64 characters. */
-const MAX_IMAGE_BASE64 = 7_000_000
-
 function taskKind(taskType: string | undefined): TaskKind {
   if (taskType === 'local_agent') return 'agent'
   if (taskType === 'local_bash') return 'shell'
@@ -178,9 +173,8 @@ function textBlocks(content: unknown): string[] {
     .map((block) => block.text as string)
 }
 
-export type ThreadEventSink = (threadId: string, event: ThreadEvent) => void
-
-export class ThreadManager {
+/** Threads run by Claude Code, through the Claude Agent SDK. One subprocess per thread. */
+export class SdkBackend implements ThreadBackend {
   private threads = new Map<string, Thread>()
 
   constructor(private readonly emit: ThreadEventSink) {}
@@ -250,14 +244,6 @@ export class ThreadManager {
 
   send(threadId: string, text: string, images: ImageAttachment[] = []): void {
     const thread = this.mustGet(threadId)
-    // The UI is not trusted to have checked what it sends.
-    if (images.length > MAX_IMAGES) throw new Error(`At most ${MAX_IMAGES} images per message.`)
-    for (const image of images) {
-      if (!IMAGE_TYPES.includes(image.mediaType)) {
-        throw new Error(`Images of type ${image.mediaType} cannot be sent.`)
-      }
-      if (image.base64.length > MAX_IMAGE_BASE64) throw new Error('An image is larger than 5 MB.')
-    }
     const content =
       images.length === 0
         ? text
