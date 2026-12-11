@@ -1,6 +1,7 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { cpSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
 import { launch, type AppWindow } from './window'
 
@@ -90,5 +91,32 @@ describe('the thread list across restarts (T6)', () => {
     win = await restart()
     await rows(win).first().waitFor()
     expect(await rows(win).count()).toBe(1)
+  })
+})
+
+describe('my answer about telling Claude the task, across a restart', () => {
+  it('is kept: a thread I answered for is not asked again', async () => {
+    const fixtures = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'tasks')
+    const tasksDir = join(userData, 'tasks')
+    cpSync(fixtures, tasksDir, { recursive: true })
+
+    let win = await restart()
+    await win.page.getByTestId('show-board').click()
+    await win.page.getByTestId('tasks-folder-input').fill(tasksDir)
+    await win.page.getByTestId('tasks-folder-use').click()
+    await win.page.getByTestId('task-row').first().waitFor()
+    await win.newThread('DEMO-101')
+    await win.send('hello task')
+    await win.page.getByTestId('task-note-no').click()
+    await win.page.getByText('You said: hello task').waitFor()
+    await win.waitForState('idle')
+
+    win = await restart()
+    const row = rows(win).filter({ hasText: 'Add a dark mode to the demo app' })
+    await row.click()
+    await win.page.getByText('Resumed here.').waitFor()
+    await win.send('once more')
+    await win.page.getByText('You said: once more').waitFor()
+    expect(await win.page.getByTestId('task-note-question').count()).toBe(0)
   })
 })

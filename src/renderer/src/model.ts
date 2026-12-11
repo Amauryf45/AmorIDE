@@ -56,6 +56,8 @@ export type Item =
       images: string[]
       /** Images of a past message, known only by their count. */
       pastImages: number
+      /** What the app added before this message to tell Claude about the thread's task. */
+      note?: string
     }
   | { kind: 'assistant'; text: string }
   | { kind: 'tool'; name: string; input: unknown; fromSubagent: boolean }
@@ -78,6 +80,10 @@ export interface ThreadView {
   state: ThreadState
   /** The task this thread is about, by the task's id. */
   taskId: string | null
+  /** The task I was last asked about telling Claude, whatever I answered. */
+  taskNoteFor: string | null
+  /** When something last happened in the thread, in milliseconds since 1970. */
+  lastActivity: number
   /**
    * False for a thread kept from an earlier run whose messages are not in the
    * window yet. It is listed, and opened when it is selected.
@@ -98,14 +104,27 @@ export interface ThreadView {
 }
 
 export type Action =
-  | { type: 'created'; id: string; workspaceId: string; cwd: string; title: string }
+  | {
+      type: 'created'
+      id: string
+      workspaceId: string
+      cwd: string
+      title: string
+      taskId?: string | null
+      /** When it was created. */
+      at?: number
+    }
+  | { type: 'renamed'; id: string; title: string }
   /** The threads the app remembers, as listed when the window starts. */
   | { type: 'listed'; threads: ThreadSummary[] }
   /** A thread kept from an earlier run was opened and never had a turn. */
   | { type: 'opened'; id: string }
   | { type: 'removed'; id: string }
   | { type: 'linked'; id: string; taskId: string | null }
-  | { type: 'userMessage'; id: string; text: string; images: string[] }
+  /** I answered, yes or no, whether Claude is told about this task. */
+  | { type: 'taskNoteAnswered'; id: string; taskId: string }
+  /** `note` is what the app added before the text to tell Claude about the task. */
+  | { type: 'userMessage'; id: string; text: string; images: string[]; note?: string }
   | { type: 'mode'; id: string; mode: string }
   | { type: 'stopRequested'; id: string }
   | {
@@ -314,6 +333,16 @@ function withMode(thread: ThreadView, mode: string): ThreadView {
   return { ...thread, mode, modeBeforePlan: entersPlan ? thread.mode : thread.modeBeforePlan }
 }
 
+/** How long ago something happened, in a few characters: "now", "5 min", "2 h", "3 d". */
+export function ago(then: number, now: number): string {
+  const minutes = Math.floor(Math.max(0, now - then) / 60_000)
+  if (minutes < 1) return 'now'
+  if (minutes < 60) return `${minutes} min`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} h`
+  return `${Math.floor(hours / 24)} d`
+}
+
 /** How many threads of a workspace wait for me. Shown on a workspace that is not in front. */
 export function waitingIn(threads: ThreadView[], workspaceId: string): number {
   return threads.filter(
@@ -459,23 +488,53 @@ function applyEvent(thread: ThreadView, event: ThreadEvent, at: number): ThreadV
   }
 }
 
+const NOTE_OPEN = '<task-note>'
+const NOTE_CLOSE = '</task-note>'
+
+/**
+ * A message as it goes to Claude when the app tells it about the thread's
+ * task: the note between two marks, then what I wrote. The marks let the
+ * window find the note again in a past message.
+ */
+export function withTaskNote(note: string, text: string): string {
+  const marked = `${NOTE_OPEN}\n${note}\n${NOTE_CLOSE}`
+  return text ? `${marked}\n\n${text}` : marked
+}
+
+/**
+ * What follows a note that is sent as a message of its own, before a command.
+ * Without it Claude takes the note as a request and starts reading the task's
+ * files (seen on real Claude Code on 2026-12-11).
+ */
+export const NOTE_ALONE_TEXT = 'Nothing to do yet. My next message follows.'
+
+/** The opposite of withTaskNote. A message without a note comes back as it is. */
+export function splitTaskNote(message: string): { note?: string; text: string } {
+  if (!message.startsWith(`${NOTE_OPEN}\n`)) return { text: message }
+  const end = message.indexOf(`\n${NOTE_CLOSE}`)
+  if (end < 0) return { text: message }
+  const rest = message.slice(end + 1 + NOTE_CLOSE.length)
+  // Something right after the closing mark means it was not written by the app.
+  if (rest !== '' && !rest.startsWith('\n')) return { text: message }
+  return { note: message.slice(NOTE_OPEN.length + 1, end), text: rest.replace(/^\n+/, '') }
+}
+
 function emptyThread(
-  id: string,
-  workspaceId: string,
-  cwd: string,
-  title: string,
-  state: ThreadState,
-  loaded: boolean,
-  taskId: string | null
+  known: Pick<
+    ThreadView,
+    | 'id'
+    | 'workspaceId'
+    | 'cwd'
+    | 'title'
+    | 'state'
+    | 'taskId'
+    | 'taskNoteFor'
+    | 'loaded'
+    | 'lastActivity'
+  >
 ): ThreadView {
   return {
-    id,
-    workspaceId,
-    cwd,
-    title,
-    state,
-    taskId,
-    loaded,
+    ...known,
     items: [],
     streaming: '',
     approvals: [],
@@ -498,23 +557,37 @@ export function reducer(threads: ThreadView[], action: Action): ThreadView[] {
     case 'created':
       return [
         ...threads,
-        emptyThread(action.id, action.workspaceId, action.cwd, action.title, 'idle', true, null)
+        emptyThread({
+          id: action.id,
+          workspaceId: action.workspaceId,
+          cwd: action.cwd,
+          title: action.title,
+          state: 'idle',
+          taskId: action.taskId ?? null,
+          taskNoteFor: null,
+          loaded: true,
+          lastActivity: action.at ?? 0
+        })
       ]
+    case 'renamed':
+      return update(threads, action.id, (t) => ({ ...t, title: action.title }))
     case 'listed': {
       // A thread already in the window keeps what it shows.
       const known = new Set(threads.map((thread) => thread.id))
       const added = action.threads
         .filter((summary) => !known.has(summary.id))
         .map((summary) =>
-          emptyThread(
-            summary.id,
-            summary.workspaceId,
-            summary.cwd,
-            summary.title,
-            summary.state,
-            false,
-            summary.taskId
-          )
+          emptyThread({
+            id: summary.id,
+            workspaceId: summary.workspaceId,
+            cwd: summary.cwd,
+            title: summary.title,
+            state: summary.state,
+            taskId: summary.taskId,
+            taskNoteFor: summary.taskNoteFor,
+            loaded: false,
+            lastActivity: summary.lastActivity
+          })
         )
       return [...threads, ...added]
     }
@@ -524,13 +597,21 @@ export function reducer(threads: ThreadView[], action: Action): ThreadView[] {
       return threads.filter((thread) => thread.id !== action.id)
     case 'linked':
       return update(threads, action.id, (t) => ({ ...t, taskId: action.taskId }))
+    case 'taskNoteAnswered':
+      return update(threads, action.id, (t) => ({ ...t, taskNoteFor: action.taskId }))
     case 'userMessage':
       return update(threads, action.id, (t) => ({
         ...t,
         stopRequested: false,
         items: [
           ...t.items,
-          { kind: 'user', text: action.text, images: action.images, pastImages: 0 }
+          {
+            kind: 'user',
+            text: action.text,
+            images: action.images,
+            pastImages: 0,
+            ...(action.note ? { note: action.note } : {})
+          }
         ]
       }))
     case 'stopRequested':
@@ -544,8 +625,17 @@ export function reducer(threads: ThreadView[], action: Action): ThreadView[] {
           : []
       const past: Item[] = items.map((item): Item => {
         if (item.kind === 'note') return { kind: 'note', tone: 'quiet', text: item.text }
-        if (item.kind === 'user')
-          return { kind: 'user', text: item.text, images: [], pastImages: item.images }
+        if (item.kind === 'user') {
+          // A past message that began with a task note shows it apart, as it did when sent.
+          const { note, text } = splitTaskNote(item.text)
+          return {
+            kind: 'user',
+            text,
+            images: [],
+            pastImages: item.images,
+            ...(note ? { note } : {})
+          }
+        }
         return item
       })
       const after: Item[] = [{ kind: 'note', tone: 'quiet', text: 'Resumed here.' }]
@@ -570,6 +660,11 @@ export function reducer(threads: ThreadView[], action: Action): ThreadView[] {
     case 'mode':
       return update(threads, action.id, (t) => withMode(t, action.mode))
     case 'event':
-      return update(threads, action.id, (t) => applyEvent(t, action.event, action.at))
+      return update(threads, action.id, (t) => {
+        const next = applyEvent(t, action.event, action.at)
+        // The list of commands and what is not shown are not the thread doing something.
+        const quiet = action.event.kind === 'raw' || action.event.kind === 'commands'
+        return quiet ? next : { ...next, lastActivity: Math.max(next.lastActivity, action.at) }
+      })
   }
 }

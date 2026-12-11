@@ -27,7 +27,9 @@ const api: AmorApi = {
     ipcRenderer.on('thread:event', wrapped)
     return () => ipcRenderer.removeListener('thread:event', wrapped)
   },
+  renameThread: (threadId, title) => ipcRenderer.invoke('thread:rename', threadId, title),
   linkThread: (threadId, taskId) => ipcRenderer.invoke('thread:link', threadId, taskId),
+  taskNoteAnswered: (threadId, taskId) => ipcRenderer.invoke('thread:taskNote', threadId, taskId),
   getTaskBoard: (workspaceId) => ipcRenderer.invoke('tasks:get', workspaceId),
   setTasksDir: (workspaceId, dir) => ipcRenderer.invoke('tasks:setDir', workspaceId, dir),
   readTaskFile: (workspaceId, folder, file) =>

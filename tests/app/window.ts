@@ -10,8 +10,11 @@ export interface AppWindow {
   app: ElectronApplication
   page: Page
   input: Locator
-  /** Starts a thread in a made-up folder and waits for its message box. */
-  newThread(): Promise<void>
+  /**
+   * Starts a thread in a made-up folder and waits for its message box. When the
+   * workspace has tasks the app asks for one: `task` is its id, or left out for no task.
+   */
+  newThread(task?: string): Promise<void>
   /** Types a message and presses Enter. */
   send(text: string): Promise<void>
   state(): Promise<string | null>
@@ -48,10 +51,20 @@ export async function launch(userData?: string): Promise<AppWindow> {
     app,
     page,
     input,
-    newThread: async () => {
+    newThread: async (task) => {
       // The fake backend never touches the disk, so the folder need not exist.
       await page.getByTestId('folder-input').fill('/work/demo')
+      const choice = page.getByTestId('new-thread-task')
+      if ((await choice.count()) > 0) await choice.selectOption(task ?? '')
+      const rows = await page.getByTestId('thread-row').count()
       await page.getByTestId('new-thread').click()
+      // Wait for the new thread itself. The message box of the thread that was in
+      // front before is already on screen, and would take what the test types next.
+      await page.waitForFunction(
+        (before) => document.querySelectorAll('[data-testid="thread-row"]').length > before,
+        rows
+      )
+      await page.getByText('Write the first message below.').waitFor()
       await input.waitFor()
       await input.fill('')
     },

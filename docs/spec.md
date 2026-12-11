@@ -155,7 +155,7 @@ Proposed contract (new and edited tasks):
 - Each file in subtasks/ starts with frontmatter: id, title, status (same values).
 - Progress on the board is computed: done subtasks over total subtasks.
 - The IDE parser also reads the legacy bold-line format (`**Status:** [x] done`) read-only, so the 57 existing tasks show up without migration.
-- Thread to task links live in the IDE's own store (session id mapped to task id), not in task files, because session ids are local and short-lived. When a thread is linked, the IDE tells it which task and files it belongs to.
+- Thread to task links live in the IDE's own store (session id mapped to task id), not in task files, because session ids are local and short-lived. When a thread is linked, the IDE tells it which task and files it belongs to, if I say yes: it asks before the first message that follows, shows the text it would add, and adds it before that message (changed 2026-12-11; the first wording had no question).
 - A rule in the second brain (.claude/rules) tells Claude to keep the frontmatter current. A skill may later migrate old tasks (to be built with skill-creator, not by hand).
 
 Confirmed 2026-12-08: frontmatter for new and edited tasks with a read-only legacy fallback; thread links stored by the IDE, not in task files.

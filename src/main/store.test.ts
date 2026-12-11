@@ -39,6 +39,7 @@ describe('threads', () => {
       ...demo,
       sessionId: null,
       taskId: null,
+      taskNoteFor: null,
       lastState: 'idle',
       createdAt: 1000,
       updatedAt: 1000
@@ -66,6 +67,28 @@ describe('threads', () => {
     })
     store.linkTask('t1', null)
     expect(store.thread('t1')?.taskId).toBeNull()
+  })
+
+  it('can start with their task, and be renamed', () => {
+    const store = memoryStore()
+    store.addThread({ ...demo, taskId: 'task-42' })
+    expect(store.thread('t1')).toMatchObject({ taskId: 'task-42', title: 'Demo' })
+    store.setTitle('t1', 'A better name')
+    expect(store.thread('t1')).toMatchObject({ title: 'A better name', updatedAt: 1001 })
+  })
+
+  it('remember the task I answered for about telling Claude, without counting as activity', () => {
+    const path = storeFile()
+    let tick = 1000
+    const first = new Store(path, () => tick++)
+    first.addThread({ ...demo, taskId: 'task-42' })
+    expect(first.thread('t1')?.taskNoteFor).toBeNull()
+    first.setTaskNoteFor('t1', 'task-42')
+    first.close()
+
+    const second = new Store(path)
+    expect(second.thread('t1')).toMatchObject({ taskNoteFor: 'task-42', updatedAt: 1000 })
+    second.close()
   })
 
   it('are not touched by a change that changes nothing', () => {
@@ -125,7 +148,8 @@ describe('a store file', () => {
       'task_id',
       'last_state',
       'created_at',
-      'updated_at'
+      'updated_at',
+      'task_note_for'
     ])
   })
 
@@ -166,6 +190,8 @@ describe('a store file', () => {
       { id: 't1', title: 'Old thread', sessionId: 's1', workspaceId: WORK.id }
     ])
     expect(store.workspaces()).toEqual([WORK, PERSONAL])
+    // It was never asked about telling Claude its task.
+    expect(store.thread('t1')?.taskNoteFor).toBeNull()
     store.setTasksDir(WORK.id, '/work/notes/tasks')
     expect(store.tasksDir(WORK.id)).toBe('/work/notes/tasks')
     store.close()

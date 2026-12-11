@@ -74,20 +74,23 @@ export class ThreadService {
       cwd: thread.cwd,
       state: this.tracker.stateOf(thread.id),
       awake: this.awake.has(thread.id),
-      taskId: thread.taskId
+      taskId: thread.taskId,
+      taskNoteFor: thread.taskNoteFor,
+      lastActivity: thread.updatedAt
     }))
   }
 
   /** Starts a thread in a workspace. It stays in that workspace for good. */
   async create(request: NewThreadRequest): Promise<string> {
-    const { workspaceId, ...options } = request
+    const { workspaceId, taskId, ...options } = request
     const id = randomUUID()
     this.store.addThread({
       id,
       workspaceId,
       title: options.title,
       cwd: options.cwd,
-      sessionId: options.resume
+      sessionId: options.resume,
+      taskId
     })
     try {
       await this.backend.start(options, id)
@@ -139,10 +142,22 @@ export class ThreadService {
     this.store.removeThread(threadId)
   }
 
+  /** Gives a thread another name. Works on a thread that is asleep. */
+  rename(threadId: string, title: string): void {
+    if (!this.store.thread(threadId)) throw new Error('This thread is no longer in the list.')
+    this.store.setTitle(threadId, title)
+  }
+
   /** Links a thread to a task, or removes the link with null. Works on a thread that is asleep. */
   link(threadId: string, taskId: string | null): void {
     if (!this.store.thread(threadId)) throw new Error('This thread is no longer in the list.')
     this.store.linkTask(threadId, taskId?.trim() || null)
+  }
+
+  /** Remembers that I answered, yes or no, whether Claude is told about this task. */
+  taskNoteAnswered(threadId: string, taskId: string): void {
+    if (!this.store.thread(threadId)) throw new Error('This thread is no longer in the list.')
+    this.store.setTaskNoteFor(threadId, taskId)
   }
 
   send(threadId: string, text: string, images: ImageAttachment[]): void {

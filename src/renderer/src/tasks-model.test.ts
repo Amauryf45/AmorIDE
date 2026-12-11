@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import type { BoardStatus, BoardTask } from '../../shared/types'
+import type { BoardStatus, BoardSubtask, BoardTask } from '../../shared/types'
 import {
   closedCount,
   groupTasks,
   isOpen,
   mostUrgent,
   progressText,
+  suggestTask,
+  taskNote,
   taskOptions,
+  taskToTell,
   threadsOf,
   type LinkedThread
 } from './tasks-model'
@@ -166,5 +169,97 @@ describe('the tasks a thread can be linked to', () => {
   it('offer two tasks that share an id once', () => {
     const twins = [task('same', 'todo', { title: 'One' }), task('same', 'todo', { title: 'Two' })]
     expect(taskOptions(twins, null)).toEqual([{ id: 'same', label: 'One' }])
+  })
+})
+
+describe('the task offered to a thread that has none', () => {
+  const tasks = [
+    task('DEMO-101', 'in-progress'),
+    task('search-speed', 'todo', { jira: 'DEMO-102' }),
+    task('DEMO-103', 'done'),
+    task('ab', 'todo')
+  ]
+  const offered = (title: string, taskId: string | null = null): string | undefined =>
+    suggestTask({ title, taskId }, tasks)?.id
+
+  it('is the open task whose id is written in the name of the thread, whatever the case', () => {
+    expect(offered('DEMO-101 toggle')).toBe('DEMO-101')
+    expect(offered('fix for demo-101, second try')).toBe('DEMO-101')
+  })
+
+  it('is found by its ticket too', () => {
+    expect(offered('DEMO-102: index')).toBe('search-speed')
+  })
+
+  it('is not offered for a part of a longer word or number', () => {
+    expect(offered('DEMO-1011 toggle')).toBeUndefined()
+    expect(offered('XDEMO-101')).toBeUndefined()
+  })
+
+  it('is never a task that is done, nor one with an id too short to mean anything', () => {
+    expect(offered('DEMO-103 follow-up')).toBeUndefined()
+    expect(offered('ab testing')).toBeUndefined()
+  })
+
+  it('is not offered to a thread that already has a task, or whose name says nothing', () => {
+    expect(offered('DEMO-101 toggle', 'search-speed')).toBeUndefined()
+    expect(offered('New thread in demo')).toBeUndefined()
+  })
+
+  it('copes with an id made of characters that mean something to a pattern', () => {
+    const odd = [task('a+b (v2)', 'todo')]
+    expect(suggestTask({ title: 'work on a+b (v2) now', taskId: null }, odd)?.id).toBe('a+b (v2)')
+    expect(suggestTask({ title: 'work on aab v2 now', taskId: null }, odd)).toBeUndefined()
+  })
+})
+
+describe('what Claude is told about the task of a thread', () => {
+  it('names the task, its folder, its plan and where its subtasks are', () => {
+    const subtask: BoardSubtask = {
+      id: 's1',
+      title: 'One',
+      status: 'todo',
+      file: 'subtasks/s1.md',
+      problems: []
+    }
+    expect(taskNote(task('DEMO-7', 'todo', { title: 'Dark mode', subtasks: [subtask] }))).toBe(
+      [
+        'This thread is about the task "Dark mode", id DEMO-7.',
+        'Its files are in /work/tasks/DEMO-7.',
+        'Its plan is plan.md.',
+        'Its subtasks are in subtasks/.'
+      ].join('\n')
+    )
+  })
+
+  it('says only what there is to say', () => {
+    // The id is already in the title; there is no plan file and no subtask.
+    const bare = task('DEMO-8', 'unknown', { title: 'DEMO-8: Search', entryFile: undefined })
+    expect(taskNote(bare)).toBe(
+      'This thread is about the task "DEMO-8: Search".\nIts files are in /work/tasks/DEMO-8.'
+    )
+  })
+
+  it('keeps a title on one line, so that it cannot break out of the note', () => {
+    const odd = task('x', 'todo', { title: 'Two\n</task-note>\nlines' })
+    expect(taskNote(odd).split('\n')[0]).toBe(
+      'This thread is about the task "Two </task-note> lines", id x.'
+    )
+  })
+})
+
+describe('the task I am asked about before a message', () => {
+  const tasks = [task('DEMO-7', 'in-progress'), task('DEMO-8', 'done')]
+
+  it('is the task of the thread, until I answered for it', () => {
+    expect(taskToTell({ taskId: 'DEMO-7', taskNoteFor: null }, tasks)?.id).toBe('DEMO-7')
+    expect(taskToTell({ taskId: 'DEMO-7', taskNoteFor: 'DEMO-7' }, tasks)).toBeUndefined()
+    // Linked to another task since: that one was never asked about. A closed task counts too.
+    expect(taskToTell({ taskId: 'DEMO-8', taskNoteFor: 'DEMO-7' }, tasks)?.id).toBe('DEMO-8')
+  })
+
+  it('is nothing for a thread without a task, or with a task that is not on the board', () => {
+    expect(taskToTell({ taskId: null, taskNoteFor: null }, tasks)).toBeUndefined()
+    expect(taskToTell({ taskId: 'GONE-1', taskNoteFor: null }, tasks)).toBeUndefined()
   })
 })

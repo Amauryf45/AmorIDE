@@ -18,6 +18,11 @@ export interface StoredThread {
   sessionId: string | null
   /** The task this thread is about, when one was chosen. */
   taskId: string | null
+  /**
+   * The task I was last asked about telling Claude, whatever I answered. While
+   * it is the linked task, the question is not asked again.
+   */
+  taskNoteFor: string | null
   /** The state the thread was last known to be in. */
   lastState: ThreadState
   createdAt: number
@@ -62,7 +67,9 @@ const MIGRATIONS: string[] = [
    CREATE TABLE settings (
      key TEXT PRIMARY KEY,
      value TEXT NOT NULL
-   ) STRICT;`
+   ) STRICT;`,
+  // The task for which "tell Claude about it?" was answered, for each thread.
+  `ALTER TABLE threads ADD COLUMN task_note_for TEXT;`
 ]
 
 interface ThreadRow {
@@ -72,6 +79,7 @@ interface ThreadRow {
   cwd: string
   session_id: string | null
   task_id: string | null
+  task_note_for: string | null
   last_state: string
   created_at: number
   updated_at: number
@@ -85,6 +93,7 @@ function fromRow(row: ThreadRow): StoredThread {
     cwd: row.cwd,
     sessionId: row.session_id,
     taskId: row.task_id,
+    taskNoteFor: row.task_note_for,
     lastState: row.last_state as ThreadState,
     createdAt: row.created_at,
     updatedAt: row.updated_at
@@ -181,12 +190,13 @@ export class Store {
     title: string
     cwd: string
     sessionId?: string
+    taskId?: string | null
   }): StoredThread {
     const at = this.now()
     this.db
       .prepare(
-        `INSERT INTO threads (id, workspace_id, title, cwd, session_id, last_state, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 'idle', ?, ?)`
+        `INSERT INTO threads (id, workspace_id, title, cwd, session_id, task_id, last_state, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'idle', ?, ?)`
       )
       .run(
         thread.id,
@@ -194,6 +204,7 @@ export class Store {
         thread.title,
         thread.cwd,
         thread.sessionId ?? null,
+        thread.taskId ?? null,
         at,
         at
       )
@@ -214,11 +225,25 @@ export class Store {
       .run(state, this.now(), id, state)
   }
 
+  setTitle(id: string, title: string): void {
+    this.db
+      .prepare('UPDATE threads SET title = ?, updated_at = ? WHERE id = ?')
+      .run(title, this.now(), id)
+  }
+
   /** Links the thread to a task, or removes the link with null. */
   linkTask(id: string, taskId: string | null): void {
     this.db
       .prepare('UPDATE threads SET task_id = ?, updated_at = ? WHERE id = ?')
       .run(taskId, this.now(), id)
+  }
+
+  /**
+   * Remembers that the question about telling Claude was answered for this
+   * task. Answering is not the thread doing something: the time is left alone.
+   */
+  setTaskNoteFor(id: string, taskId: string): void {
+    this.db.prepare('UPDATE threads SET task_note_for = ? WHERE id = ?').run(taskId, id)
   }
 
   /** Forgets the thread. Its conversation stays in Claude Code's session files. */

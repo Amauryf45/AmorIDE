@@ -142,6 +142,8 @@ describe('threads and tasks', () => {
     await w.newThread()
     await w.page.getByTestId('task-link').selectOption('DEMO-101')
     await w.send('scenario: approval')
+    // A thread with a task asks, before its first message, whether Claude is told about it.
+    await w.page.getByTestId('task-note-no').click()
     await w.waitForState('waiting')
 
     // Back on the board, the task says a thread needs me.

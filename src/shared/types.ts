@@ -149,6 +149,8 @@ export interface StartThreadOptions {
 /** What the window asks for when it starts a thread: the thread, and the workspace it belongs to. */
 export interface NewThreadRequest extends StartThreadOptions {
   workspaceId: string
+  /** The task the thread is about, by the task's id. Null or left out for no task. */
+  taskId?: string | null
 }
 
 export type AssistantBlock =
@@ -206,6 +208,13 @@ export interface ThreadSummary {
   awake: boolean
   /** The task this thread is about, by the task's id. Null for no task. */
   taskId: string | null
+  /**
+   * The task I was last asked about telling Claude, whatever I answered. Null
+   * when I was never asked in this thread.
+   */
+  taskNoteFor: string | null
+  /** When something last happened in the thread, in milliseconds since 1970. */
+  lastActivity: number
 }
 
 /** What comes back from opening a thread kept from an earlier run. */
@@ -285,8 +294,15 @@ export interface AmorApi {
   listSessions(dir: string): Promise<SessionSummary[]>
   sessionHistory(dir: string, sessionId: string): Promise<SessionHistory>
   onThreadEvent(listener: (envelope: ThreadEventEnvelope) => void): () => void
+  /** Gives a thread another name in the list. */
+  renameThread(threadId: string, title: string): Promise<void>
   /** Links a thread to a task by the task's id, or removes the link with null. */
   linkThread(threadId: string, taskId: string | null): Promise<void>
+  /**
+   * Remembers that I answered, yes or no, whether Claude is told about this
+   * task in this thread, so that the question is asked once.
+   */
+  taskNoteAnswered(threadId: string, taskId: string): Promise<void>
   getTaskBoard(workspaceId: string): Promise<TaskBoard>
   /** Chooses the folder a workspace reads its tasks from, as a full path. Null for none. */
   setTasksDir(workspaceId: string, dir: string | null): Promise<TaskBoard>

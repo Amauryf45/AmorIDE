@@ -12,7 +12,9 @@ import type {
 } from '../../shared/types'
 import {
   MODES,
+  NOTE_ALONE_TEXT,
   STATE_LABEL,
+  ago,
   folderName,
   matchCommands,
   modeAfterPlan,
@@ -22,6 +24,7 @@ import {
   slashOptionId,
   slashQuery,
   toolSummary,
+  withTaskNote,
   type Item,
   type SessionFacts
 } from './model'
@@ -29,7 +32,7 @@ import { ApprovalCard } from './Approvals'
 import { Prose } from './Prose'
 import { SlashMenu } from './SlashMenu'
 import { TaskBoard } from './TaskBoard'
-import { taskOptions } from './tasks-model'
+import { suggestTask, taskNote, taskOptions, taskToTell } from './tasks-model'
 import { TaskPanel } from './TaskPanel'
 
 const IMAGE_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
@@ -106,6 +109,12 @@ function SessionRow({ facts }: { facts: SessionFacts }): React.JSX.Element {
 function UserTurn({ item }: { item: Extract<Item, { kind: 'user' }> }): React.JSX.Element {
   return (
     <div className="turn-user">
+      {item.note && (
+        <div className="turn-note" data-testid="task-note">
+          <span className="turn-note-label">Added for Claude</span>
+          {item.note}
+        </div>
+      )}
       {item.images.length > 0 && (
         <div className="turn-images">
           {item.images.map((src, index) => (
@@ -141,6 +150,16 @@ function App(): React.JSX.Element {
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [sessionsNote, setSessionsNote] = useState<string>()
   const [startNote, setStartNote] = useState<string>()
+  // The task chosen for the next thread: an id, '' for no task, undefined while not chosen.
+  const [newTask, setNewTask] = useState<string>()
+  // The name being typed for a thread, while it is renamed.
+  const [renaming, setRenaming] = useState<{ id: string; text: string }>()
+  // Links that were offered and turned down, as "thread:task". Kept until the app closes.
+  const [declined, setDeclined] = useState<string[]>([])
+  const folderRef = useRef<HTMLInputElement>(null)
+  // The thread whose message waits for my answer: is Claude told about the task or not.
+  const [askingNote, setAskingNote] = useState<string>()
+  const noteYesRef = useRef<HTMLButtonElement>(null)
   // Why a thread kept from an earlier run could not be opened, per thread.
   const [openErrors, setOpenErrors] = useState<Record<string, string>>({})
   const opening = useRef(new Set<string>())
@@ -162,15 +181,27 @@ function App(): React.JSX.Element {
 
   const active = threads.find((t) => t.id === activeId)
   const showBoard = view === 'board' || !active
+  const openTasks = taskOptions(board.tasks, null)
+  const taskTitle = (taskId: string): string =>
+    board.tasks.find((task) => task.id === taskId)?.title ?? taskId
+  const offered = active ? suggestTask(active, board.tasks) : undefined
+  const suggestion =
+    active && offered && !declined.includes(`${active.id}:${offered.id}`) ? offered : undefined
+  // The task of the thread in front that Claude was not told about, and I was not asked about.
+  const taskToAsk = active ? taskToTell(active, board.tasks) : undefined
+  const asking = active !== undefined && askingNote === active.id && taskToAsk !== undefined
   const setFront = (inWorkspace: string, front: Front): void =>
     setFronts((current) => ({ ...current, [inWorkspace]: front }))
   const showThread = (id: string): void => {
     stickToBottom.current = true
+    setAskingNote(undefined)
     setFront(workspaceId, { activeId: id, view: 'thread' })
   }
   const switchWorkspace = (id: string): void => {
     stickToBottom.current = true
     setWorkspaceId(id)
+    // The tasks to choose from are not the same in the other workspace.
+    setNewTask(undefined)
     void window.api.setActiveWorkspace(id)
   }
   const readTaskFile = useCallback(
@@ -194,6 +225,11 @@ function App(): React.JSX.Element {
     })
   }, [])
 
+  // The question takes the focus when it opens, so that Enter answers yes.
+  useEffect(() => {
+    if (asking) noteYesRef.current?.focus()
+  }, [asking])
+
   // The workspaces, and the task board of each: read once, then followed as
   // the files change on disk, also for the workspace that is not in front.
   useEffect(() => {
@@ -216,10 +252,10 @@ function App(): React.JSX.Element {
     void window.api.listThreads().then((listed) => dispatch({ type: 'listed', threads: listed }))
   }, [])
 
-  // A clock for the running time shown on each subagent. It only ticks while one runs.
+  // A clock: every second for the running time of a subagent, otherwise twice a
+  // minute, which is enough for "5 min" in the thread list.
   useEffect(() => {
-    if (!anyTaskRunning) return
-    const timer = setInterval(() => setNow(Date.now()), 1000)
+    const timer = setInterval(() => setNow(Date.now()), anyTaskRunning ? 1000 : 30_000)
     return () => clearInterval(timer)
   }, [anyTaskRunning])
 
@@ -307,16 +343,26 @@ function App(): React.JSX.Element {
   const startThread = async (resume?: SessionSummary): Promise<void> => {
     const cwd = folder.trim()
     if (!cwd || !workspaceId) return
-    const title = resume ? resume.title : `New thread in ${folderName(cwd)}`
+    const taskId = newTask || null
+    const task = board.tasks.find((candidate) => candidate.id === taskId)
+    // A thread about a task is named after it: seven "New thread" rows tell nothing apart.
+    const title = resume ? resume.title : (task?.title ?? `New thread in ${folderName(cwd)}`)
     setStartNote(undefined)
     let id: string
     try {
-      id = await window.api.startThread({ workspaceId, cwd, title, resume: resume?.sessionId })
+      id = await window.api.startThread({
+        workspaceId,
+        cwd,
+        title,
+        resume: resume?.sessionId,
+        taskId
+      })
     } catch (error) {
       setStartNote(`The thread was not started: ${reasonOf(error)}`)
       return
     }
-    dispatch({ type: 'created', id, workspaceId, cwd, title })
+    dispatch({ type: 'created', id, workspaceId, cwd, title, taskId, at: Date.now() })
+    setNewTask(undefined)
     showThread(id)
     if (!resume) return
     try {
@@ -401,6 +447,33 @@ function App(): React.JSX.Element {
     }
   }
 
+  const rename = async (): Promise<void> => {
+    if (!renaming) return
+    const { id } = renaming
+    const title = renaming.text.trim().replace(/\s+/g, ' ')
+    setRenaming(undefined)
+    // An empty name, or the same one, changes nothing.
+    if (!title || title === allThreads.find((t) => t.id === id)?.title) return
+    try {
+      await window.api.renameThread(id, title)
+      dispatch({ type: 'renamed', id, title })
+    } catch (error) {
+      dispatch({
+        type: 'note',
+        id,
+        tone: 'error',
+        text: `The thread was not renamed: ${reasonOf(error)}`
+      })
+    }
+  }
+
+  /** From the board: the next thread will be about this task. Only the folder is left to choose. */
+  const prepareThreadOn = (taskId: string): void => {
+    setNewTask(taskId)
+    folderRef.current?.focus()
+    folderRef.current?.select()
+  }
+
   const linkTask = async (taskId: string | null): Promise<void> => {
     if (!active) return
     const id = active.id
@@ -472,7 +545,49 @@ function App(): React.JSX.Element {
     files.forEach(addImage)
   }
 
-  const send = async (): Promise<void> => {
+  /**
+   * Enter or the Send button. The first message of a thread that has a task
+   * asks before it leaves: tell Claude about the task or not.
+   */
+  const submit = (): void => {
+    const text = draft.trim()
+    if (!active || (!text && attachments.length === 0)) return
+    if (taskToAsk) {
+      setAskingNote(active.id)
+      noteYesRef.current?.focus()
+      return
+    }
+    void send()
+  }
+
+  /** My answer to the question. Either way the message is sent, and the question is not asked again. */
+  const answerNote = async (tell: boolean): Promise<void> => {
+    if (!active || !taskToAsk) return
+    setAskingNote(undefined)
+    inputRef.current?.focus()
+    if (!draft.trim() && attachments.length === 0) return
+    const id = active.id
+    const task = taskToAsk
+    dispatch({ type: 'taskNoteAnswered', id, taskId: task.id })
+    // Kept for the next run. If that fails the question comes back once after a restart.
+    window.api.taskNoteAnswered(id, task.id).catch((error: unknown) =>
+      dispatch({
+        type: 'note',
+        id,
+        tone: 'error',
+        text: `Your answer about the task was not kept: ${reasonOf(error)}`
+      })
+    )
+    await send(tell ? taskNote(task) : undefined)
+  }
+
+  const cancelNote = (): void => {
+    setAskingNote(undefined)
+    inputRef.current?.focus()
+  }
+
+  /** `note` is what goes before the text to tell Claude about the thread's task. */
+  const send = async (note?: string): Promise<void> => {
     const text = draft.trim()
     if (!active || (!text && attachments.length === 0)) return
     const images: ImageAttachment[] = attachments.map((a) => ({
@@ -484,9 +599,23 @@ function App(): React.JSX.Element {
     setAttachments([])
     setAttachNote(undefined)
     stickToBottom.current = true
-    dispatch({ type: 'userMessage', id: active.id, text, images: shown })
+    // A command must stay at the very start of a message, so nothing can go
+    // before it: the note is then a message of its own, and the command follows
+    // when Claude has answered it.
+    const noteAlone = note !== undefined && text.startsWith('/')
+    if (noteAlone) {
+      dispatch({ type: 'userMessage', id: active.id, text: NOTE_ALONE_TEXT, images: [], note })
+    }
+    dispatch({
+      type: 'userMessage',
+      id: active.id,
+      text,
+      images: shown,
+      note: noteAlone ? undefined : note
+    })
     try {
-      await window.api.send(active.id, text, images)
+      if (noteAlone) await window.api.send(active.id, withTaskNote(note, NOTE_ALONE_TEXT))
+      await window.api.send(active.id, note && !noteAlone ? withTaskNote(note, text) : text, images)
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
       dispatch({
@@ -613,6 +742,7 @@ function App(): React.JSX.Element {
           <div className="folder-row">
             <input
               id="folder"
+              ref={folderRef}
               className="mono"
               value={folder}
               onChange={(e) => setFolder(e.target.value)}
@@ -623,7 +753,33 @@ function App(): React.JSX.Element {
               Browse
             </button>
           </div>
-          <button type="submit" className="primary" data-testid="new-thread">
+          {openTasks.length > 0 && (
+            <>
+              <label htmlFor="new-thread-task">Task</label>
+              <select
+                id="new-thread-task"
+                value={newTask ?? 'not chosen'}
+                onChange={(e) => setNewTask(e.target.value)}
+                data-testid="new-thread-task"
+              >
+                <option value="not chosen" disabled>
+                  Choose a task, or no task
+                </option>
+                <option value="">No task</option>
+                {openTasks.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
+          <button
+            type="submit"
+            className="primary"
+            disabled={openTasks.length > 0 && newTask === undefined}
+            data-testid="new-thread"
+          >
             Start a thread
           </button>
           {startNote && (
@@ -647,12 +803,22 @@ function App(): React.JSX.Element {
                 onClick={() => showThread(t.id)}
               >
                 <span className="thread-title">{t.title}</span>
+                {t.taskId !== null && taskTitle(t.taskId) !== t.title && (
+                  <span className="thread-task" data-testid="thread-row-task">
+                    {taskTitle(t.taskId)}
+                  </span>
+                )}
                 <span className="thread-meta">
                   <span className="state" data-state={t.state}>
                     {STATE_LABEL[t.state]}
                   </span>
                   {side > 0 && <span className="thread-side">{side} alongside</span>}
                   <span className="thread-folder">{folderName(t.cwd)}</span>
+                  {t.lastActivity > 0 && (
+                    <span className="thread-ago" data-testid="thread-row-ago">
+                      {ago(t.lastActivity, now)}
+                    </span>
+                  )}
                 </span>
               </button>
             )
@@ -689,6 +855,7 @@ function App(): React.JSX.Element {
             onSetDir={setTasksDir}
             onPickFolder={() => window.api.pickFolder()}
             onOpenThread={showThread}
+            onStartThread={prepareThreadOn}
             readFile={readTaskFile}
           />
         )}
@@ -696,7 +863,39 @@ function App(): React.JSX.Element {
           <>
             <header className="pane-header" data-testid="header">
               <div className="pane-title">
-                <h1>{active.title}</h1>
+                {renaming?.id === active.id ? (
+                  <form
+                    className="rename"
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      void rename()
+                    }}
+                  >
+                    <input
+                      autoFocus
+                      value={renaming.text}
+                      onChange={(e) => setRenaming({ id: active.id, text: e.target.value })}
+                      onBlur={() => void rename()}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') setRenaming(undefined)
+                      }}
+                      aria-label="Name of this thread"
+                      data-testid="rename-input"
+                    />
+                  </form>
+                ) : (
+                  <h1>
+                    <button
+                      type="button"
+                      className="title-button"
+                      onClick={() => setRenaming({ id: active.id, text: active.title })}
+                      title="Rename this thread"
+                      data-testid="rename"
+                    >
+                      {active.title}
+                    </button>
+                  </h1>
+                )}
                 <span className="mono path" title={active.cwd}>
                   {home && active.cwd.startsWith(`${home}/`)
                     ? `~${active.cwd.slice(home.length)}`
@@ -704,6 +903,28 @@ function App(): React.JSX.Element {
                 </span>
               </div>
               <div className="pane-actions">
+                {suggestion && (
+                  <span className="suggestion">
+                    <button
+                      type="button"
+                      onClick={() => void linkTask(suggestion.id)}
+                      title={suggestion.title}
+                      data-testid="task-suggestion"
+                    >
+                      Link to {suggestion.id}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Do not link this thread to that task"
+                      onClick={() =>
+                        setDeclined((current) => [...current, `${active.id}:${suggestion.id}`])
+                      }
+                      data-testid="task-suggestion-decline"
+                    >
+                      No
+                    </button>
+                  </span>
+                )}
                 {(board.dir !== null || active.taskId !== null) && (
                   <label className="mode task-link">
                     <span>Task</span>
@@ -848,9 +1069,53 @@ function App(): React.JSX.Element {
                   hidden={!active.loaded}
                   onSubmit={(e) => {
                     e.preventDefault()
-                    void send()
+                    submit()
                   }}
                 >
+                  {asking && taskToAsk && (
+                    <div
+                      className="note-question"
+                      role="group"
+                      aria-labelledby="note-question-title"
+                      data-testid="task-note-question"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') cancelNote()
+                      }}
+                    >
+                      <p id="note-question-title" className="note-question-title">
+                        Tell Claude this thread is about “{taskToAsk.title}”?
+                      </p>
+                      <p className="quiet">
+                        {draft.trim().startsWith('/')
+                          ? 'This would be sent as a message of its own, before your command:'
+                          : 'This would go before your message:'}
+                      </p>
+                      <pre className="note-preview" data-testid="task-note-preview">
+                        {taskNote(taskToAsk)}
+                      </pre>
+                      <div className="note-question-actions">
+                        <button
+                          type="button"
+                          className="primary"
+                          ref={noteYesRef}
+                          onClick={() => void answerNote(true)}
+                          data-testid="task-note-yes"
+                        >
+                          Yes, add it
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void answerNote(false)}
+                          data-testid="task-note-no"
+                        >
+                          No, send as written
+                        </button>
+                        <span className="quiet">
+                          Asked once for this task. Esc goes back to the message.
+                        </span>
+                      </div>
+                    </div>
+                  )}
                   {attachments.length > 0 && (
                     <ul className="attachments" data-testid="attachments">
                       {attachments.map((a, index) => (
@@ -892,9 +1157,10 @@ function App(): React.JSX.Element {
                         if (menuKey(e)) return
                         if (e.key === 'Enter' && !e.shiftKey) {
                           e.preventDefault()
-                          void send()
+                          submit()
                         } else if (e.key === 'Escape') {
-                          stop()
+                          if (asking) cancelNote()
+                          else stop()
                         }
                       }}
                       placeholder="Message Claude. Type / for skills and commands. Paste an image to attach it."

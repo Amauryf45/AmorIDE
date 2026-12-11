@@ -95,3 +95,55 @@ export function taskOptions(tasks: BoardTask[], linkedId: string | null): TaskOp
   // Two tasks with the same id are one choice: a link cannot tell them apart.
   return options.filter((option, index) => options.findIndex((o) => o.id === option.id) === index)
 }
+
+/**
+ * The task of a thread that Claude was not told about, and that I was not
+ * asked about yet. Undefined when the thread has no task, when I already
+ * answered for that task, or when the task is not on the board: there is
+ * nothing to say about a task the app cannot read.
+ */
+export function taskToTell(
+  thread: { taskId: string | null; taskNoteFor: string | null },
+  tasks: BoardTask[]
+): BoardTask | undefined {
+  if (thread.taskId === null || thread.taskId === thread.taskNoteFor) return undefined
+  return tasks.find((task) => task.id === thread.taskId)
+}
+
+/**
+ * What Claude is told about a thread's task: which task, and where its files
+ * are. Facts only. It asks Claude for nothing.
+ */
+export function taskNote(task: BoardTask): string {
+  const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
+  const title = oneLine(task.title)
+  // A title that already carries the id does not need it said twice.
+  const id = title.includes(task.id) ? '' : `, id ${task.id}`
+  const lines = [
+    `This thread is about the task "${title}"${id}.`,
+    `Its files are in ${task.folder}.`
+  ]
+  if (task.entryFile) lines.push(`Its plan is ${task.entryFile}.`)
+  if (task.subtasks.length > 0) lines.push('Its subtasks are in subtasks/.')
+  return lines.join('\n')
+}
+
+/**
+ * The task a thread without one is probably about: an open task whose id or
+ * ticket is written in the thread's name. Used to offer the link, never to make it.
+ */
+export function suggestTask(
+  thread: { title: string; taskId: string | null },
+  tasks: BoardTask[]
+): BoardTask | undefined {
+  if (thread.taskId !== null) return undefined
+  const named = (key: string | undefined): boolean => {
+    // Two letters would be found in any name.
+    if (!key || key.length < 3) return false
+    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return new RegExp(`(^|[^A-Za-z0-9])${escaped}($|[^A-Za-z0-9])`, 'i').test(thread.title)
+  }
+  return groupTasks(tasks, false)
+    .flatMap((group) => group.tasks)
+    .find((task) => named(task.id) || named(task.jira))
+}

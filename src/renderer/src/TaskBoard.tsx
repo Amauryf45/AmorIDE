@@ -20,6 +20,8 @@ interface BoardProps {
   onSetDir: (dir: string) => Promise<void>
   onPickFolder: () => Promise<string | null>
   onOpenThread: (threadId: string) => void
+  /** Prepares a new thread about this task. */
+  onStartThread: (taskId: string) => void
   readFile: (folder: string, file: string) => Promise<string>
 }
 
@@ -106,12 +108,14 @@ function TaskDetail({
   task,
   threads,
   plan,
-  onOpenThread
+  onOpenThread,
+  onStartThread
 }: {
   task: BoardTask
   threads: LinkedThread[]
   plan: { text?: string; error?: string } | undefined
   onOpenThread: (threadId: string) => void
+  onStartThread: (taskId: string) => void
 }): React.JSX.Element {
   return (
     <article className="task-detail" data-testid="task-detail">
@@ -168,9 +172,7 @@ function TaskDetail({
       <section>
         <h3>Threads</h3>
         {threads.length === 0 ? (
-          <p className="quiet">
-            No thread is linked to this task. Link one with the Task choice at the top of a thread.
-          </p>
+          <p className="quiet">No thread is linked to this task.</p>
         ) : (
           <ul className="task-threads">
             {threads.map((thread) => (
@@ -191,6 +193,14 @@ function TaskDetail({
             ))}
           </ul>
         )}
+        <button
+          type="button"
+          className="task-start"
+          onClick={() => onStartThread(task.id)}
+          data-testid="start-on-task"
+        >
+          Start a thread on this task
+        </button>
       </section>
 
       {task.subtasks.length > 0 && (
@@ -250,6 +260,7 @@ export function TaskBoard({
   onSetDir,
   onPickFolder,
   onOpenThread,
+  onStartThread,
   readFile
 }: BoardProps): React.JSX.Element {
   const [showClosed, setShowClosed] = useState(false)
@@ -394,6 +405,7 @@ export function TaskBoard({
               threads={threadsOf(task, threads)}
               plan={plan?.folder === task.folder ? plan : undefined}
               onOpenThread={onOpenThread}
+              onStartThread={onStartThread}
             />
           ) : (
             <p className="quiet task-pane-empty">

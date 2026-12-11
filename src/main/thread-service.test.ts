@@ -55,7 +55,9 @@ describe('a thread that is created', () => {
         cwd: '/work/demo',
         state: 'idle',
         awake: true,
-        taskId: null
+        taskId: null,
+        taskNoteFor: null,
+        lastActivity: expect.any(Number)
       }
     ])
     expect(store.thread(id)).toMatchObject({ workspaceId: 'main', sessionId: null })
@@ -105,7 +107,9 @@ describe('after a restart (T6)', () => {
         cwd: '/work/demo',
         state: 'idle',
         awake: false,
-        taskId: null
+        taskId: null,
+        taskNoteFor: null,
+        lastActivity: expect.any(Number)
       }
     ])
   })
@@ -187,6 +191,34 @@ describe('after a restart (T6)', () => {
   })
 })
 
+describe('the name and the last activity of a thread', () => {
+  it('can be renamed, also while asleep, and the name is kept', async () => {
+    const store = new Store(':memory:')
+    const first = run(store)
+    const id = await first.service.create(demo)
+    first.service.rename(id, 'Dark mode, second try')
+    first.service.closeAll()
+
+    const second = run(store)
+    expect(second.service.list()).toMatchObject([{ id, title: 'Dark mode, second try' }])
+    second.service.rename(id, 'Dark mode')
+    expect(second.service.list()).toMatchObject([{ id, title: 'Dark mode', awake: false }])
+    expect(() => second.service.rename('nope', 'X')).toThrow('no longer in the list')
+  })
+
+  it('moves forward when the thread does something', async () => {
+    let tick = 1000
+    const store = new Store(':memory:', () => tick++)
+    const { service, states, until } = run(store)
+    const id = await service.create(demo)
+    const created = service.list()[0].lastActivity
+
+    service.send(id, 'hello', [])
+    await until('idle again', () => states(id).at(-1) === 'idle')
+    expect(service.list()[0].lastActivity).toBeGreaterThan(created)
+  })
+})
+
 describe('workspaces', () => {
   it('keep each thread in the workspace it was created in, across a restart', async () => {
     const store = new Store(':memory:')
@@ -256,8 +288,39 @@ describe('the link from a thread to a task', () => {
     expect(second.service.list()).toMatchObject([{ id, taskId: null }])
   })
 
+  it('can be made when the thread is created', async () => {
+    const store = new Store(':memory:')
+    const { service } = run(store)
+    const linked = await service.create({ ...demo, taskId: 'DEMO-101' })
+    const free = await service.create({ ...demo, taskId: null })
+    expect(service.list().map((thread) => [thread.id, thread.taskId])).toEqual([
+      [linked, 'DEMO-101'],
+      [free, null]
+    ])
+  })
+
   it('refuses a thread that is not in the list', () => {
     const { service } = run(new Store(':memory:'))
     expect(() => service.link('nope', 'DEMO-101')).toThrow('no longer in the list')
+    expect(() => service.taskNoteAnswered('nope', 'DEMO-101')).toThrow('no longer in the list')
+  })
+
+  it('remembers across a restart that I answered about telling Claude the task', async () => {
+    const store = new Store(':memory:')
+    const first = run(store)
+    const id = await first.service.create({ ...demo, taskId: 'DEMO-101' })
+    expect(first.service.list()).toMatchObject([{ id, taskNoteFor: null }])
+    first.service.taskNoteAnswered(id, 'DEMO-101')
+    first.service.closeAll()
+
+    const second = run(store)
+    expect(second.service.list()).toMatchObject([
+      { id, taskId: 'DEMO-101', taskNoteFor: 'DEMO-101' }
+    ])
+    // Linked to another task: the answer stays about the first one.
+    second.service.link(id, 'DEMO-102')
+    expect(second.service.list()).toMatchObject([
+      { id, taskId: 'DEMO-102', taskNoteFor: 'DEMO-101' }
+    ])
   })
 })

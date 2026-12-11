@@ -27,7 +27,6 @@ export function checkStartOptions(options: unknown): StartThreadOptions {
   if (typeof cwd !== 'string' || !isAbsolute(cwd.trim())) {
     throw new Error('Choose a folder for the thread, as a full path.')
   }
-  if (typeof title !== 'string' || !title.trim()) throw new Error('The thread needs a name.')
   if (resume !== undefined && (typeof resume !== 'string' || !resume)) {
     throw new Error('The session to continue could not be read.')
   }
@@ -39,7 +38,7 @@ export function checkStartOptions(options: unknown): StartThreadOptions {
   }
   return {
     cwd: cwd.trim(),
-    title: title.trim().slice(0, MAX_TITLE),
+    title: checkTitle(title),
     resume,
     permissionMode: permissionMode as PermissionModeName | undefined
   }
@@ -138,5 +137,16 @@ export function checkNewThread(request: unknown, workspaces: readonly string[]):
     (request as { workspaceId?: unknown } | null)?.workspaceId,
     workspaces
   )
-  return { ...checkStartOptions(request), workspaceId }
+  const taskId = (request as { taskId?: unknown }).taskId
+  return {
+    ...checkStartOptions(request),
+    workspaceId,
+    taskId: taskId === undefined ? null : checkTaskId(taskId)
+  }
+}
+
+/** The name of a thread: trimmed, and cut when it is far too long. */
+export function checkTitle(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim()) throw new Error('The thread needs a name.')
+  return value.trim().replace(/\s+/g, ' ').slice(0, MAX_TITLE)
 }

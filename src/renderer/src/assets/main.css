@@ -404,6 +404,76 @@ details[open] > summary::before {
   }
 }
 
+.thread-task {
+  font-size: 12.5px;
+  color: var(--quiet);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thread-ago {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--idle);
+  white-space: nowrap;
+}
+
+/* The name of a thread is also the way to rename it. */
+.title-button {
+  max-width: 100%;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: text;
+}
+
+.title-button:hover {
+  text-decoration: underline dotted var(--idle);
+  text-underline-offset: 4px;
+}
+
+.rename input {
+  width: min(100%, 48ch);
+  padding: 2px 8px;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.suggestion {
+  display: inline-flex;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.suggestion button:first-child {
+  border-color: var(--rose);
+  border-radius: 6px 0 0 6px;
+}
+
+.suggestion button:last-child {
+  border-radius: 0 6px 6px 0;
+  color: var(--quiet);
+}
+
+.new-thread select {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+.task-start {
+  margin-top: 8px;
+  font-size: 13px;
+  padding: 4px 10px;
+}
+
 /* Workspaces: two halves of one control. The one in front is filled. */
 .workspaces {
   display: grid;
@@ -935,6 +1005,21 @@ details[open] > summary::before {
   margin-top: 8px;
 }
 
+/* What the app added before a message to tell Claude about the thread's task. */
+.turn-note {
+  color: var(--quiet);
+  font-size: 13px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.turn-note-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .turn-images {
   display: flex;
   flex-wrap: wrap;
@@ -1342,6 +1427,46 @@ details[open] > summary::before {
 }
 
 /* Composer */
+
+/* Asked before the first message of a thread that has a task. Rose, like my own
+   messages: it is about what I send, not about Claude waiting. */
+.note-question {
+  max-width: 76ch;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--rose);
+  border-radius: 0 6px 6px 0;
+  padding: 10px 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.note-question p {
+  margin: 0;
+}
+
+.note-question-title {
+  font-weight: 600;
+}
+
+.note-preview {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--quiet);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.note-question-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
 
 .composer {
   padding: 12px 24px 16px;

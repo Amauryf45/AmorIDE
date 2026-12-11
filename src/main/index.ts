@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, shell } from 'electron'
 import type { IpcMainEvent, IpcMainInvokeEvent } from 'electron'
 import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -17,6 +17,7 @@ import {
   checkNewThread,
   checkTaskId,
   checkText,
+  checkTitle,
   checkWorkspace
 } from './validate'
 
@@ -40,6 +41,9 @@ const useFake = !app.isPackaged && process.env.AMORIDE_BACKEND === 'fake'
  * the app under them. A packaged app ignores it.
  */
 const hideWindow = !app.isPackaged && process.env.AMORIDE_HIDE_WINDOW === '1'
+// macOS slows down an app that shows no window (App Nap): its timers can then
+// fire seconds late, and a test that waits on them stalls. Not during tests.
+if (hideWindow) powerSaveBlocker.start('prevent-app-suspension')
 
 /** AMORIDE_USER_DATA puts everything the app keeps in another folder, for tests. */
 const dataDir = process.env.AMORIDE_USER_DATA
@@ -154,9 +158,17 @@ function registerIpc(): void {
   handle('thread:approval', (threadId: string, requestId: string, decision: unknown) =>
     threads.resolveApproval(threadId, requestId, checkDecision(decision))
   )
+  handle('thread:rename', (threadId: string, title: unknown) =>
+    threads.rename(threadId, checkTitle(title))
+  )
   handle('thread:link', (threadId: string, taskId: unknown) =>
     threads.link(threadId, checkTaskId(taskId))
   )
+  handle('thread:taskNote', (threadId: string, taskId: unknown) => {
+    const answeredFor = checkTaskId(taskId)
+    if (answeredFor === null) throw new Error('Say which task the answer is about.')
+    threads.taskNoteAnswered(threadId, answeredFor)
+  })
   handle('tasks:get', (workspaceId: unknown) => boardOf(workspaceId).board())
   handle('tasks:setDir', (workspaceId: unknown, dir: unknown) =>
     boardOf(workspaceId).setDir(checkFolder(dir))

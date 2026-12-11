@@ -9,6 +9,7 @@ import {
   checkStartOptions,
   checkTaskId,
   checkText,
+  checkTitle,
   checkWorkspace
 } from './validate'
 
@@ -169,8 +170,18 @@ describe('workspaces named by the window', () => {
       cwd: '/work/demo',
       title: 'Demo',
       resume: undefined,
-      permissionMode: undefined
+      permissionMode: undefined,
+      taskId: null
     })
+    expect(
+      checkNewThread(
+        { workspaceId: 'main', cwd: '/work/demo', title: 'Demo', taskId: ' DEMO-1 ' },
+        known
+      ).taskId
+    ).toBe('DEMO-1')
+    expect(() =>
+      checkNewThread({ workspaceId: 'main', cwd: '/work/demo', title: 'Demo', taskId: 7 }, known)
+    ).toThrow('could not be read')
     expect(() => checkNewThread({ cwd: '/work/demo', title: 'Demo' }, known)).toThrow(
       'This workspace does not exist.'
     )
@@ -178,5 +189,17 @@ describe('workspaces named by the window', () => {
       checkNewThread({ workspaceId: 'main', cwd: 'demo', title: 'Demo' }, known)
     ).toThrow('Choose a folder')
     expect(() => checkNewThread(null, known)).toThrow('This workspace does not exist.')
+  })
+})
+
+describe('the name of a thread', () => {
+  it('is trimmed, put on one line, and cut when far too long', () => {
+    expect(checkTitle('  Dark   mode\n second try ')).toBe('Dark mode second try')
+    expect(checkTitle('x'.repeat(500))).toHaveLength(200)
+  })
+
+  it('cannot be empty or something else than text', () => {
+    expect(() => checkTitle('   ')).toThrow('The thread needs a name.')
+    expect(() => checkTitle(undefined)).toThrow('The thread needs a name.')
   })
 })

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { SlashCommandInfo, ThreadEvent } from '../../shared/types'
 import {
   NO_CHOICE,
+  ago,
   answerOf,
   answersOf,
   matchCommands,
@@ -12,8 +13,10 @@ import {
   reducer,
   runningTasks,
   slashQuery,
+  splitTaskNote,
   toolSummary,
   waitingIn,
+  withTaskNote,
   type Action,
   type QuestionView,
   type ThreadView
@@ -346,7 +349,9 @@ describe('threads kept from an earlier run', () => {
         cwd: CWD,
         state: 'interrupted',
         awake: false,
-        taskId: 'DEMO-7'
+        taskId: 'DEMO-7',
+        taskNoteFor: 'DEMO-7',
+        lastActivity: 5000
       },
       {
         id: 't',
@@ -355,7 +360,9 @@ describe('threads kept from an earlier run', () => {
         cwd: CWD,
         state: 'idle',
         awake: true,
-        taskId: null
+        taskId: null,
+        taskNoteFor: null,
+        lastActivity: 6000
       }
     ]
   }
@@ -583,5 +590,183 @@ describe('workspaces', () => {
     expect(waitingIn(threads, 'main')).toBe(1)
     expect(waitingIn(threads, 'personal')).toBe(0)
     expect(waitingIn(threads, 'nowhere')).toBe(0)
+  })
+})
+
+describe('the name and the last activity of a thread', () => {
+  const created: Action = {
+    type: 'created',
+    id: 't',
+    workspaceId: 'main',
+    cwd: CWD,
+    title: 'Dark mode',
+    taskId: 'DEMO-101',
+    at: 1000
+  }
+  const event = (kind: ThreadEvent, at: number): Action => ({
+    type: 'event',
+    id: 't',
+    event: kind,
+    at
+  })
+
+  it('start with the task it was created for and the time it was created', () => {
+    const [thread] = [created].reduce(reducer, [])
+    expect(thread).toMatchObject({ taskId: 'DEMO-101', lastActivity: 1000, title: 'Dark mode' })
+  })
+
+  it('can be renamed', () => {
+    const [thread] = [
+      created,
+      { type: 'renamed', id: 't', title: 'Dark mode, again' } as Action
+    ].reduce(reducer, [])
+    expect(thread.title).toBe('Dark mode, again')
+  })
+
+  it('moves forward with what the thread does, and never back', () => {
+    const [thread] = [
+      created,
+      event({ kind: 'delta', text: 'Hi' }, 5000),
+      event({ kind: 'state', state: 'idle' }, 4000)
+    ].reduce(reducer, [])
+    expect(thread.lastActivity).toBe(5000)
+  })
+
+  it('does not move for what is not the thread doing something', () => {
+    const [thread] = [
+      created,
+      event({ kind: 'commands', commands: [] }, 9000),
+      event({ kind: 'raw', type: 'system', subtype: 'status' }, 9500)
+    ].reduce(reducer, [])
+    expect(thread.lastActivity).toBe(1000)
+  })
+
+  it('comes from the app for a thread kept from an earlier run', () => {
+    const threads = [
+      {
+        type: 'listed',
+        threads: [
+          {
+            id: 'old',
+            workspaceId: 'main',
+            title: 'Old',
+            cwd: CWD,
+            state: 'idle',
+            awake: false,
+            taskId: null,
+            lastActivity: 7000
+          }
+        ]
+      } as Action
+    ].reduce(reducer, [])
+    expect(threads[0].lastActivity).toBe(7000)
+  })
+
+  it('reads as a few characters', () => {
+    const minute = 60_000
+    expect(ago(1000, 1000 + 59_000)).toBe('now')
+    expect(ago(1000, 1000 + 5 * minute)).toBe('5 min')
+    expect(ago(1000, 1000 + 59 * minute)).toBe('59 min')
+    expect(ago(1000, 1000 + 60 * minute)).toBe('1 h')
+    expect(ago(1000, 1000 + 23 * 60 * minute)).toBe('23 h')
+    expect(ago(1000, 1000 + 49 * 60 * minute)).toBe('2 d')
+    // A clock that went back must not show a negative time.
+    expect(ago(5000, 1000)).toBe('now')
+  })
+})
+
+describe('telling Claude about the task of a thread', () => {
+  const NOTE =
+    'This thread is about the task "Dark mode", id DEMO-7.\nIts files are in /work/tasks/DEMO-7.'
+
+  it('puts the note before what I wrote, between two marks', () => {
+    expect(withTaskNote(NOTE, 'Start with the toggle')).toBe(
+      `<task-note>\n${NOTE}\n</task-note>\n\nStart with the toggle`
+    )
+    // A message of images only is the note alone.
+    expect(withTaskNote(NOTE, '')).toBe(`<task-note>\n${NOTE}\n</task-note>`)
+  })
+
+  it('finds the note again in a message, and leaves any other message as it is', () => {
+    expect(splitTaskNote(withTaskNote(NOTE, 'Start with\n\nthe toggle'))).toEqual({
+      note: NOTE,
+      text: 'Start with\n\nthe toggle'
+    })
+    expect(splitTaskNote(withTaskNote(NOTE, ''))).toEqual({ note: NOTE, text: '' })
+    for (const plain of [
+      'Hello',
+      'About <task-note> marks in general',
+      '<task-note>\nnever closed',
+      '<task-note>\nclosed</task-note> on the same line',
+      `<task-note>\n${NOTE}\n</task-note>and more`
+    ]) {
+      expect(splitTaskNote(plain)).toEqual({ text: plain })
+    }
+  })
+
+  it('shows the note apart from my message, when sent and when read back later', () => {
+    const [sent] = [
+      { type: 'created', id: 't', workspaceId: 'main', cwd: CWD, title: 'Demo' } as Action,
+      { type: 'userMessage', id: 't', text: 'Go', images: [], note: NOTE } as Action,
+      { type: 'userMessage', id: 't', text: 'Next', images: [] } as Action
+    ].reduce(reducer, [])
+    expect(sent.items).toEqual([
+      { kind: 'user', text: 'Go', images: [], pastImages: 0, note: NOTE },
+      { kind: 'user', text: 'Next', images: [], pastImages: 0 }
+    ])
+
+    const [reopened] = [
+      { type: 'created', id: 't', workspaceId: 'main', cwd: CWD, title: 'Demo' } as Action,
+      {
+        type: 'history',
+        id: 't',
+        history: {
+          items: [
+            { kind: 'user', text: withTaskNote(NOTE, 'Go'), images: 0 },
+            { kind: 'user', text: 'Next', images: 1 }
+          ],
+          omitted: 0
+        }
+      } as Action
+    ].reduce(reducer, [])
+    expect(reopened.items.slice(0, 2)).toEqual([
+      { kind: 'user', text: 'Go', images: [], pastImages: 0, note: NOTE },
+      { kind: 'user', text: 'Next', images: [], pastImages: 1 }
+    ])
+  })
+
+  it('remembers which task I answered for: never for a new thread, as listed for an older one', () => {
+    const threads = [
+      {
+        type: 'created',
+        id: 'new',
+        workspaceId: 'main',
+        cwd: CWD,
+        title: 'New',
+        taskId: 'DEMO-7'
+      } as Action,
+      {
+        type: 'listed',
+        threads: [
+          {
+            id: 'old',
+            workspaceId: 'main',
+            title: 'Old',
+            cwd: CWD,
+            state: 'idle',
+            awake: false,
+            taskId: 'DEMO-7',
+            taskNoteFor: 'DEMO-7',
+            lastActivity: 1
+          }
+        ]
+      } as Action
+    ].reduce(reducer, [])
+    expect(threads.map((t) => [t.id, t.taskNoteFor])).toEqual([
+      ['new', null],
+      ['old', 'DEMO-7']
+    ])
+    const [answered] = reducer(threads, { type: 'taskNoteAnswered', id: 'new', taskId: 'DEMO-7' })
+    expect(answered.taskNoteFor).toBe('DEMO-7')
   })
 })
