@@ -338,8 +338,22 @@ describe('threads kept from an earlier run', () => {
   const listed: Action = {
     type: 'listed',
     threads: [
-      { id: 'old', title: 'Old one', cwd: CWD, state: 'interrupted', awake: false },
-      { id: 't', title: 'Demo, as the app knows it', cwd: CWD, state: 'idle', awake: true }
+      {
+        id: 'old',
+        title: 'Old one',
+        cwd: CWD,
+        state: 'interrupted',
+        awake: false,
+        taskId: 'DEMO-7'
+      },
+      {
+        id: 't',
+        title: 'Demo, as the app knows it',
+        cwd: CWD,
+        state: 'idle',
+        awake: true,
+        taskId: null
+      }
     ]
   }
 
@@ -376,6 +390,17 @@ describe('threads kept from an earlier run', () => {
   it('are loaded too when they never had a turn', () => {
     const [thread] = [listed, { type: 'opened', id: 'old' } as Action].reduce(reducer, [])
     expect(thread).toMatchObject({ loaded: true, items: [] })
+  })
+
+  it('keep the task they are linked to, and the link can be changed', () => {
+    const threads = [listed, { type: 'linked', id: 't', taskId: 'DEMO-9' } as Action].reduce(
+      reducer,
+      []
+    )
+    expect(threads.map((t) => [t.id, t.taskId])).toEqual([
+      ['old', 'DEMO-7'],
+      ['t', 'DEMO-9']
+    ])
   })
 
   it('leave the list when closed', () => {

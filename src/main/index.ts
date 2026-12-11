@@ -7,9 +7,17 @@ import type { PermissionModeName, SmokeReport, SmokeRun } from '../shared/types'
 import { FakeBackend } from './backend/fake'
 import { SdkBackend } from './backend/sdk'
 import type { ThreadEventSink } from './backend/types'
-import { Store } from './store'
+import { MAIN_WORKSPACE, Store } from './store'
+import { TaskService } from './task-service'
 import { ThreadService } from './thread-service'
-import { checkDecision, checkImages, checkStartOptions } from './validate'
+import {
+  checkDecision,
+  checkFolder,
+  checkImages,
+  checkStartOptions,
+  checkTaskId,
+  checkText
+} from './validate'
 
 let mainWindow: BrowserWindow | undefined
 
@@ -67,7 +75,16 @@ const threads = new ThreadService({
   idleHoldMs: 300
 })
 
+const tasks = new TaskService({
+  store,
+  workspaceId: MAIN_WORKSPACE.id,
+  onChange: (board) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('tasks:changed', board)
+  }
+})
+
 function shutDown(): void {
+  tasks.close()
   threads.closeAll()
   store.close()
 }
@@ -112,6 +129,14 @@ function registerIpc(): void {
   )
   handle('thread:approval', (threadId: string, requestId: string, decision: unknown) =>
     threads.resolveApproval(threadId, requestId, checkDecision(decision))
+  )
+  handle('thread:link', (threadId: string, taskId: unknown) =>
+    threads.link(threadId, checkTaskId(taskId))
+  )
+  handle('tasks:get', () => tasks.board())
+  handle('tasks:setDir', (dir: unknown) => tasks.setDir(checkFolder(dir)))
+  handle('tasks:read', (folder: unknown, file: unknown) =>
+    tasks.readFile(checkText(folder), checkText(file))
   )
   handle('sessions:list', (dir: string) => threads.listSessions(dir))
   handle('sessions:history', (dir: string, sessionId: string) => threads.history(dir, sessionId))

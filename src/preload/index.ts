@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { IpcRendererEvent } from 'electron'
-import type { AmorApi, SmokeRun, ThreadEventEnvelope } from '../shared/types'
+import type { AmorApi, SmokeRun, TaskBoard, ThreadEventEnvelope } from '../shared/types'
 
 // The bridge between the sandboxed UI and the main process.
 // The UI can call these functions and nothing else.
@@ -24,6 +24,15 @@ const api: AmorApi = {
       listener(envelope)
     ipcRenderer.on('thread:event', wrapped)
     return () => ipcRenderer.removeListener('thread:event', wrapped)
+  },
+  linkThread: (threadId, taskId) => ipcRenderer.invoke('thread:link', threadId, taskId),
+  getTaskBoard: () => ipcRenderer.invoke('tasks:get'),
+  setTasksDir: (dir) => ipcRenderer.invoke('tasks:setDir', dir),
+  readTaskFile: (folder, file) => ipcRenderer.invoke('tasks:read', folder, file),
+  onTaskBoard: (listener) => {
+    const wrapped = (_event: IpcRendererEvent, board: TaskBoard): void => listener(board)
+    ipcRenderer.on('tasks:changed', wrapped)
+    return () => ipcRenderer.removeListener('tasks:changed', wrapped)
   },
   onSmokeRun: (listener) => {
     ipcRenderer.once('smoke:run', (_event, run: SmokeRun) => listener(run))

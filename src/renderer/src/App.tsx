@@ -6,6 +6,7 @@ import type {
   SessionSummary,
   SlashCommandInfo,
   SmokeReport,
+  TaskBoard as Board,
   ThreadEventEnvelope
 } from '../../shared/types'
 import {
@@ -25,12 +26,18 @@ import {
 import { ApprovalCard } from './Approvals'
 import { Prose } from './Prose'
 import { SlashMenu } from './SlashMenu'
+import { TaskBoard } from './TaskBoard'
+import { taskOptions } from './tasks-model'
 import { TaskPanel } from './TaskPanel'
 
 const IMAGE_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 const MAX_IMAGES = 5
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 const SLASH_MENU_ID = 'slash-menu'
+
+// Outside the component so that it is the same function at every render.
+const readTaskFile = (folder: string, file: string): Promise<string> =>
+  window.api.readTaskFile(folder, file)
 
 /** The message of an error, without the wrapping Electron adds to errors from the main process. */
 function reasonOf(error: unknown): string {
@@ -116,6 +123,9 @@ let smokeRegistered = false
 function App(): React.JSX.Element {
   const [threads, dispatch] = useReducer(reducer, [])
   const [activeId, setActiveId] = useState<string>()
+  // What the main area shows: the task board, or the selected thread.
+  const [view, setView] = useState<'board' | 'thread'>('board')
+  const [board, setBoard] = useState<Board>({ dir: null, tasks: [] })
   const [folder, setFolder] = useState('')
   const [home, setHome] = useState('')
   const [sessions, setSessions] = useState<SessionSummary[]>([])
@@ -141,6 +151,12 @@ function App(): React.JSX.Element {
   >(undefined)
 
   const active = threads.find((t) => t.id === activeId)
+  const showBoard = view === 'board' || !active
+  const showThread = (id: string): void => {
+    stickToBottom.current = true
+    setActiveId(id)
+    setView('thread')
+  }
   const busy = active?.state === 'running' || active?.state === 'waiting'
   const anyTaskRunning = threads.some((t) => runningTasks(t).length > 0)
 
@@ -156,6 +172,12 @@ function App(): React.JSX.Element {
       setHome(dir)
       setFolder((current) => current || dir)
     })
+  }, [])
+
+  // The task board: read once, then followed as the files change on disk.
+  useEffect(() => {
+    void window.api.getTaskBoard().then(setBoard)
+    return window.api.onTaskBoard(setBoard)
   }, [])
 
   // The threads the app remembers from earlier runs come back in the list.
@@ -211,7 +233,7 @@ function App(): React.JSX.Element {
         const id = await window.api.startThread({ cwd: run.cwd, title: 'Smoke test' })
         smoke.current.threadId = id
         dispatch({ type: 'created', id, cwd: run.cwd, title: 'Smoke test' })
-        setActiveId(id)
+        showThread(id)
         dispatch({ type: 'userMessage', id, text: run.prompt, images: [] })
         await window.api.send(id, run.prompt)
       } catch (error) {
@@ -252,8 +274,7 @@ function App(): React.JSX.Element {
       return
     }
     dispatch({ type: 'created', id, cwd, title })
-    stickToBottom.current = true
-    setActiveId(id)
+    showThread(id)
     if (!resume) return
     try {
       const history = await window.api.sessionHistory(cwd, resume.sessionId)
@@ -326,6 +347,30 @@ function App(): React.JSX.Element {
     }
     setActiveId(undefined)
     dispatch({ type: 'removed', id })
+  }
+
+  const setTasksDir = async (dir: string): Promise<void> => {
+    try {
+      setBoard(await window.api.setTasksDir(dir))
+    } catch (error) {
+      throw new Error(reasonOf(error), { cause: error })
+    }
+  }
+
+  const linkTask = async (taskId: string | null): Promise<void> => {
+    if (!active) return
+    const id = active.id
+    try {
+      await window.api.linkThread(id, taskId)
+      dispatch({ type: 'linked', id, taskId })
+    } catch (error) {
+      dispatch({
+        type: 'note',
+        id,
+        tone: 'error',
+        text: `The thread was not linked to the task: ${reasonOf(error)}`
+      })
+    }
   }
 
   const browse = async (): Promise<void> => {
@@ -473,6 +518,17 @@ function App(): React.JSX.Element {
       <aside className="rail">
         <div className="brand">AmorIDE</div>
 
+        <button
+          type="button"
+          className="rail-nav"
+          aria-current={showBoard ? 'true' : undefined}
+          onClick={() => setView('board')}
+          data-testid="show-board"
+        >
+          Tasks
+          {board.tasks.length > 0 && <span className="quiet">{board.tasks.length}</span>}
+        </button>
+
         <form
           className="new-thread"
           onSubmit={(e) => {
@@ -514,11 +570,8 @@ function App(): React.JSX.Element {
                 className="thread-row"
                 data-testid="thread-row"
                 data-state={t.state}
-                aria-current={t.id === activeId ? 'true' : undefined}
-                onClick={() => {
-                  stickToBottom.current = true
-                  setActiveId(t.id)
-                }}
+                aria-current={t.id === activeId && !showBoard ? 'true' : undefined}
+                onClick={() => showThread(t.id)}
               >
                 <span className="thread-title">{t.title}</span>
                 <span className="thread-meta">
@@ -554,12 +607,18 @@ function App(): React.JSX.Element {
       </aside>
 
       <main className="pane">
-        {!active && (
-          <div className="empty">
-            <p>Choose a folder, then start a thread.</p>
-          </div>
+        {showBoard && (
+          <TaskBoard
+            board={board}
+            threads={threads}
+            home={home}
+            onSetDir={setTasksDir}
+            onPickFolder={() => window.api.pickFolder()}
+            onOpenThread={showThread}
+            readFile={readTaskFile}
+          />
         )}
-        {active && (
+        {!showBoard && active && (
           <>
             <header className="pane-header" data-testid="header">
               <div className="pane-title">
@@ -571,6 +630,23 @@ function App(): React.JSX.Element {
                 </span>
               </div>
               <div className="pane-actions">
+                {(board.dir !== null || active.taskId !== null) && (
+                  <label className="mode task-link">
+                    <span>Task</span>
+                    <select
+                      value={active.taskId ?? ''}
+                      onChange={(e) => void linkTask(e.target.value || null)}
+                      data-testid="task-link"
+                    >
+                      <option value="">No task</option>
+                      {taskOptions(board.tasks, active.taskId).map((option) => (
+                        <option key={option.id} value={option.id}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <span className="state" data-state={active.state} data-testid="thread-state">
                   {STATE_LABEL[active.state]}
                 </span>

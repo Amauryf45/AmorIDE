@@ -54,7 +54,9 @@ const MIGRATIONS: string[] = [
      created_at INTEGER NOT NULL,
      updated_at INTEGER NOT NULL
    ) STRICT;
-   INSERT INTO workspaces (id, name, position) VALUES ('${MAIN_WORKSPACE.id}', '${MAIN_WORKSPACE.name}', 0);`
+   INSERT INTO workspaces (id, name, position) VALUES ('${MAIN_WORKSPACE.id}', '${MAIN_WORKSPACE.name}', 0);`,
+  // The folder a workspace reads its tasks from.
+  `ALTER TABLE workspaces ADD COLUMN tasks_dir TEXT;`
 ]
 
 interface ThreadRow {
@@ -121,6 +123,18 @@ export class Store {
     return this.db
       .prepare('SELECT id, name FROM workspaces ORDER BY position, name')
       .all() as unknown as Workspace[]
+  }
+
+  /** The folder a workspace reads its tasks from, or null when none was chosen. */
+  tasksDir(workspaceId: string): string | null {
+    const row = this.db
+      .prepare('SELECT tasks_dir FROM workspaces WHERE id = ?')
+      .get(workspaceId) as { tasks_dir: string | null } | undefined
+    return row?.tasks_dir ?? null
+  }
+
+  setTasksDir(workspaceId: string, dir: string | null): void {
+    this.db.prepare('UPDATE workspaces SET tasks_dir = ? WHERE id = ?').run(dir, workspaceId)
   }
 
   /** Every thread, oldest first. */

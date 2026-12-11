@@ -98,3 +98,27 @@ export function checkDecision(decision: unknown): ApprovalDecision {
   }
   return mode ? { allow: true, answers, mode } : { allow: true, answers }
 }
+
+/** A short text the window names something by: a path, a file name. */
+export function checkText(value: unknown): string {
+  if (typeof value !== 'string' || !value || value.length > 4096) {
+    throw new Error('This request could not be read.')
+  }
+  return value
+}
+
+/** A folder as a full path, or null for none. */
+export function checkFolder(value: unknown): string | null {
+  if (value === null) return null
+  const folder = checkText(value).trim()
+  if (!isAbsolute(folder)) throw new Error('Give the folder as a full path.')
+  return folder
+}
+
+/** The id of a task to link a thread to, or null for no task. */
+export function checkTaskId(value: unknown): string | null {
+  if (value === null) return null
+  const id = checkText(value).trim()
+  if (!id || id.length > 200) throw new Error('This task could not be read.')
+  return id
+}

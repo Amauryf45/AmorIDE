@@ -74,6 +74,8 @@ export interface ThreadView {
   cwd: string
   title: string
   state: ThreadState
+  /** The task this thread is about, by the task's id. */
+  taskId: string | null
   /**
    * False for a thread kept from an earlier run whose messages are not in the
    * window yet. It is listed, and opened when it is selected.
@@ -100,6 +102,7 @@ export type Action =
   /** A thread kept from an earlier run was opened and never had a turn. */
   | { type: 'opened'; id: string }
   | { type: 'removed'; id: string }
+  | { type: 'linked'; id: string; taskId: string | null }
   | { type: 'userMessage'; id: string; text: string; images: string[] }
   | { type: 'mode'; id: string; mode: string }
   | { type: 'stopRequested'; id: string }
@@ -452,13 +455,15 @@ function emptyThread(
   cwd: string,
   title: string,
   state: ThreadState,
-  loaded: boolean
+  loaded: boolean,
+  taskId: string | null
 ): ThreadView {
   return {
     id,
     cwd,
     title,
     state,
+    taskId,
     loaded,
     items: [],
     streaming: '',
@@ -480,19 +485,23 @@ function update(
 export function reducer(threads: ThreadView[], action: Action): ThreadView[] {
   switch (action.type) {
     case 'created':
-      return [...threads, emptyThread(action.id, action.cwd, action.title, 'idle', true)]
+      return [...threads, emptyThread(action.id, action.cwd, action.title, 'idle', true, null)]
     case 'listed': {
       // A thread already in the window keeps what it shows.
       const known = new Set(threads.map((thread) => thread.id))
       const added = action.threads
         .filter((summary) => !known.has(summary.id))
-        .map((summary) => emptyThread(summary.id, summary.cwd, summary.title, summary.state, false))
+        .map((summary) =>
+          emptyThread(summary.id, summary.cwd, summary.title, summary.state, false, summary.taskId)
+        )
       return [...threads, ...added]
     }
     case 'opened':
       return update(threads, action.id, (t) => ({ ...t, loaded: true }))
     case 'removed':
       return threads.filter((thread) => thread.id !== action.id)
+    case 'linked':
+      return update(threads, action.id, (t) => ({ ...t, taskId: action.taskId }))
     case 'userMessage':
       return update(threads, action.id, (t) => ({
         ...t,

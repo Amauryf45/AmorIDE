@@ -41,9 +41,9 @@ A shell started by VS Code sets `ELECTRON_RUN_AS_NODE`, which breaks Electron. T
 
 ## Layout
 
-- `src/main/` runs with full access: windows and IPC (`index.ts`), checks on what the window sends (`validate.ts`), what is kept between runs (`store.ts`: pointers only, never message text), threads as a list that survives a restart (`thread-service.ts`), the task reader (`tasks/`: read-only, and a broken file becomes a problem on the task, never an error), and the thread backends in `backend/` (`types.ts` is the interface, `sdk.ts` runs Claude Code, `fake.ts` replays scripts for tests, `state.ts` works out each thread's state from what a backend reports). A backend never sets a state itself.
+- `src/main/` runs with full access: windows and IPC (`index.ts`), checks on what the window sends (`validate.ts`), what is kept between runs (`store.ts`: pointers only, never message text), threads as a list that survives a restart (`thread-service.ts`), the task reader (`tasks/`: read-only, and a broken file becomes a problem on the task, never an error), the task board's folder and its watch (`task-service.ts`), and the thread backends in `backend/` (`types.ts` is the interface, `sdk.ts` runs Claude Code, `fake.ts` replays scripts for tests, `state.ts` works out each thread's state from what a backend reports). A backend never sets a state itself.
 - `src/preload/` is the bridge.
-- `src/renderer/src/` is the UI. `model.ts` holds what the window knows about a thread and how events change it: pure functions, tested in `model.test.ts`. `Approvals.tsx` holds the cards for what a thread waits on me for: a tool call, a question, a plan.
+- `src/renderer/src/` is the UI. `model.ts` holds what the window knows about a thread and how events change it: pure functions, tested in `model.test.ts`. `Approvals.tsx` holds the cards for what a thread waits on me for: a tool call, a question, a plan. `TaskBoard.tsx` is the task board, with its ordering rules in `tasks-model.ts`.
 - `src/shared/types.ts` holds the plain-data types that cross between them.
 - `tests/app/` holds the window tests on the fake backend.
 - `tests/fixtures/` holds made-up task folders. Nothing there comes from real work, and some files are broken on purpose.

@@ -129,6 +129,44 @@ describe('a store file', () => {
     ])
   })
 
+  it('remembers the folder a workspace reads its tasks from', () => {
+    const path = storeFile()
+    const first = new Store(path)
+    expect(first.tasksDir(MAIN_WORKSPACE.id)).toBeNull()
+    first.setTasksDir(MAIN_WORKSPACE.id, '/work/notes/tasks')
+    first.close()
+
+    const second = new Store(path)
+    expect(second.tasksDir(MAIN_WORKSPACE.id)).toBe('/work/notes/tasks')
+    second.setTasksDir(MAIN_WORKSPACE.id, null)
+    expect(second.tasksDir(MAIN_WORKSPACE.id)).toBeNull()
+    second.close()
+  })
+
+  it('brings a file written by an earlier app up to date, keeping what it holds', () => {
+    const path = storeFile()
+    // The store as its first version made it: no tasks folder on a workspace.
+    const old = new DatabaseSync(path)
+    old.exec(`
+      CREATE TABLE workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL, position INTEGER NOT NULL) STRICT;
+      CREATE TABLE threads (
+        id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+        title TEXT NOT NULL, cwd TEXT NOT NULL, session_id TEXT, task_id TEXT,
+        last_state TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+      ) STRICT;
+      INSERT INTO workspaces (id, name, position) VALUES ('main', 'Main', 0);
+      INSERT INTO threads VALUES ('t1', 'main', 'Old thread', '/work/demo', 's1', NULL, 'idle', 1, 1);
+      PRAGMA user_version = 1;
+    `)
+    old.close()
+
+    const store = new Store(path)
+    expect(store.threads()).toMatchObject([{ id: 't1', title: 'Old thread', sessionId: 's1' }])
+    store.setTasksDir(MAIN_WORKSPACE.id, '/work/notes/tasks')
+    expect(store.tasksDir(MAIN_WORKSPACE.id)).toBe('/work/notes/tasks')
+    store.close()
+  })
+
   it('refuses a file written by a newer app instead of guessing', () => {
     const path = storeFile()
     new Store(path).close()

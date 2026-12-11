@@ -31,6 +31,24 @@ describe('a folder of tasks', () => {
     ])
   })
 
+  it('says so on both tasks when two of them have the same id', async () => {
+    const root = tempFolder()
+    for (const name of ['first', 'second', 'third']) {
+      mkdirSync(join(root, name))
+      const id = name === 'third' ? 'other' : 'same'
+      writeFileSync(
+        join(root, name, 'plan.md'),
+        `---\nid: ${id}\ntitle: ${name}\nstatus: todo\n---\n`
+      )
+    }
+    const tasks = await readTasks(root)
+    expect(tasks.map((task) => task.problems)).toEqual([
+      ['Another task has the same id, same.'],
+      ['Another task has the same id, same.'],
+      []
+    ])
+  })
+
   it('says so when the folder does not exist', async () => {
     await expect(readTasks(join(fixtures, 'nowhere'))).rejects.toThrow(
       'The tasks folder does not exist'

@@ -48,7 +48,7 @@ describe('a thread that is created', () => {
     const { service } = run(store)
     const id = await service.create(demo)
     expect(service.list()).toEqual([
-      { id, title: 'Demo', cwd: '/work/demo', state: 'idle', awake: true }
+      { id, title: 'Demo', cwd: '/work/demo', state: 'idle', awake: true, taskId: null }
     ])
     expect(store.thread(id)).toMatchObject({ workspaceId: 'main', sessionId: null })
   })
@@ -90,7 +90,7 @@ describe('after a restart (T6)', () => {
   it('lists a thread that was idle as idle and asleep', async () => {
     const { id, second } = await restartIn('hello', 'idle')
     expect(second.service.list()).toEqual([
-      { id, title: 'Demo', cwd: '/work/demo', state: 'idle', awake: false }
+      { id, title: 'Demo', cwd: '/work/demo', state: 'idle', awake: false, taskId: null }
     ])
   })
 
@@ -196,5 +196,29 @@ describe('closing a thread', () => {
     const second = run(store)
     second.service.close(id)
     expect(second.service.list()).toEqual([])
+  })
+})
+
+describe('the link from a thread to a task', () => {
+  it('is kept across a restart, can be changed, and can be removed', async () => {
+    const store = new Store(':memory:')
+    const first = run(store)
+    const id = await first.service.create(demo)
+    first.service.link(id, 'DEMO-101')
+    expect(first.service.list()).toMatchObject([{ id, taskId: 'DEMO-101' }])
+    first.service.closeAll()
+
+    // The thread is asleep after the restart: the link can still be changed.
+    const second = run(store)
+    expect(second.service.list()).toMatchObject([{ id, taskId: 'DEMO-101', awake: false }])
+    second.service.link(id, 'DEMO-102')
+    expect(second.service.list()).toMatchObject([{ id, taskId: 'DEMO-102' }])
+    second.service.link(id, null)
+    expect(second.service.list()).toMatchObject([{ id, taskId: null }])
+  })
+
+  it('refuses a thread that is not in the list', () => {
+    const { service } = run(new Store(':memory:'))
+    expect(() => service.link('nope', 'DEMO-101')).toThrow('no longer in the list')
   })
 })

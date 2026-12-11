@@ -72,7 +72,8 @@ export class ThreadService {
       title: thread.title,
       cwd: thread.cwd,
       state: this.tracker.stateOf(thread.id),
-      awake: this.awake.has(thread.id)
+      awake: this.awake.has(thread.id),
+      taskId: thread.taskId
     }))
   }
 
@@ -133,6 +134,12 @@ export class ThreadService {
     if (this.awake.delete(threadId)) this.backend.close(threadId)
     this.tracker.forget(threadId)
     this.store.removeThread(threadId)
+  }
+
+  /** Links a thread to a task, or removes the link with null. Works on a thread that is asleep. */
+  link(threadId: string, taskId: string | null): void {
+    if (!this.store.thread(threadId)) throw new Error('This thread is no longer in the list.')
+    this.store.linkTask(threadId, taskId?.trim() || null)
   }
 
   send(threadId: string, text: string, images: ImageAttachment[]): void {

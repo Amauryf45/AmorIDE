@@ -94,6 +94,15 @@ export interface BoardTask {
   problems: string[]
 }
 
+/** The tasks of a workspace, as read from its tasks folder. */
+export interface TaskBoard {
+  /** The folder the tasks are read from. Null until one is chosen. */
+  dir: string | null
+  tasks: BoardTask[]
+  /** Why the folder itself could not be read. */
+  error?: string
+}
+
 export type PermissionModeName =
   'default' | 'acceptEdits' | 'bypassPermissions' | 'plan' | 'dontAsk' | 'auto'
 
@@ -176,6 +185,8 @@ export interface ThreadSummary {
   state: ThreadState
   /** False for a thread kept from an earlier run and not opened yet in this one. */
   awake: boolean
+  /** The task this thread is about, by the task's id. Null for no task. */
+  taskId: string | null
 }
 
 /** What comes back from opening a thread kept from an earlier run. */
@@ -247,6 +258,15 @@ export interface AmorApi {
   listSessions(dir: string): Promise<SessionSummary[]>
   sessionHistory(dir: string, sessionId: string): Promise<SessionHistory>
   onThreadEvent(listener: (envelope: ThreadEventEnvelope) => void): () => void
+  /** Links a thread to a task by the task's id, or removes the link with null. */
+  linkThread(threadId: string, taskId: string | null): Promise<void>
+  getTaskBoard(): Promise<TaskBoard>
+  /** Chooses the folder the tasks are read from, as a full path. Null for none. */
+  setTasksDir(dir: string | null): Promise<TaskBoard>
+  /** The text of a task's plan or subtask, without frontmatter. Only files of tasks on the board. */
+  readTaskFile(folder: string, file: string): Promise<string>
+  /** Called each time the tasks on disk change. */
+  onTaskBoard(listener: (board: TaskBoard) => void): () => void
   onSmokeRun(listener: (run: SmokeRun) => void): void
   smokeReport(report: SmokeReport): void
 }

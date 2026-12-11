@@ -56,7 +56,10 @@ export function splitFrontmatter(text: string): Frontmatter | undefined {
     }
     return { data: data as Record<string, unknown>, body }
   } catch (error) {
-    const reason = error instanceof Error ? error.message.split('\n')[0] : String(error)
+    // The parser's message goes on with the offending lines: its first line is enough.
+    const reason = (error instanceof Error ? error.message : String(error))
+      .split('\n')[0]
+      .replace(/[\s:]+$/, '')
     return { data: {}, body, problem: `The frontmatter is not valid YAML: ${reason}` }
   }
 }
@@ -136,6 +139,17 @@ export function legacyStatus(line: string): BoardStatus {
   return 'unknown'
 }
 
+/**
+ * The date of an older "**Updated:**" line. Such a line often goes on after
+ * the date ("2026-01-20 (T1.2 done)"): only the date is kept, so that tasks
+ * sort by it. A line with no date in it is kept as it is.
+ */
+function legacyDate(line: string | undefined): string | undefined {
+  const value = line?.trim()
+  if (!value) return undefined
+  return /\d{4}-\d{2}-\d{2}/.exec(value)?.[0] ?? value
+}
+
 /** Bold lines are looked for at the top of the file only, where the header is. */
 const HEADER_LINES = 30
 
@@ -150,7 +164,7 @@ function parseLegacy(content: string): ParsedFile {
     format: 'legacy',
     title: firstHeading(content),
     status: statusLine === undefined ? undefined : legacyStatus(statusLine),
-    updated: fields.get('updated')?.trim() || undefined,
+    updated: legacyDate(fields.get('updated')),
     jira: fields.get('ticket')?.trim() || undefined,
     prs: (fields.get('pr') ?? '').match(URL) ?? [],
     problems: []

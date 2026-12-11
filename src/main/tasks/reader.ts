@@ -175,5 +175,13 @@ export async function readTasks(root: string): Promise<BoardTask[]> {
     .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
     .map((entry) => entry.name)
     .sort(byName)
-  return Promise.all(folders.map((name) => readTask(join(root, name))))
+  const tasks = await Promise.all(folders.map((name) => readTask(join(root, name))))
+  // Threads are linked to a task by its id: two tasks with one id cannot be told apart.
+  const seen = new Map<string, number>()
+  for (const task of tasks) seen.set(task.id, (seen.get(task.id) ?? 0) + 1)
+  for (const task of tasks) {
+    if ((seen.get(task.id) ?? 0) > 1)
+      task.problems.push(`Another task has the same id, ${task.id}.`)
+  }
+  return tasks
 }

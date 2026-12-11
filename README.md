@@ -77,7 +77,7 @@ node scripts/ui-check-parity.mjs /some/empty/folder /folder/for/screenshots
 
 ## What the app keeps
 
-The thread list is kept in `amoride.db`, in the app's data folder (`~/Library/Application Support/amoride/` when run with `npm run dev`). It holds each thread's name, folder, Claude Code session id and last state. It never holds message text: the conversation stays in Claude Code's own session files. Closing the window quits the app; the list comes back at the next start.
+The thread list, the tasks folder and the links from threads to tasks are kept in `amoride.db`, in the app's data folder (`~/Library/Application Support/amoride/` when run with `npm run dev`). It holds each thread's name, folder, Claude Code session id and last state. It never holds message text: the conversation stays in Claude Code's own session files. Closing the window quits the app; the list comes back at the next start.
 
 ## Probes
 

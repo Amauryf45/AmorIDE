@@ -93,7 +93,7 @@ describe('a file in the contract format', () => {
     expect(parsed.status).toBeUndefined()
     expect(parsed.title).toBe('Still a heading')
     expect(parsed.problems).toHaveLength(1)
-    expect(parsed.problems[0]).toMatch(/^The frontmatter is not valid YAML: /)
+    expect(parsed.problems[0]).toMatch(/^The frontmatter is not valid YAML: .*[^:\s]$/)
   })
 
   it('reports frontmatter that is never closed, or that is not key and value lines', () => {
@@ -129,6 +129,15 @@ describe('a file in the older format', () => {
       prs: ['https://example.com/pull/4', 'https://example.com/pull/5'],
       problems: []
     })
+  })
+
+  it('keeps only the date of an updated line that goes on after it', () => {
+    const updated = (line: string): string | undefined =>
+      parseTaskFile(`# A plan\n\n**Updated:** ${line}\n`).updated
+    expect(updated('2026-01-20 (T1.2 done, PR opened)')).toBe('2026-01-20')
+    expect(updated('on 2026-01-20')).toBe('2026-01-20')
+    expect(updated('last week')).toBe('last week')
+    expect(updated('')).toBeUndefined()
   })
 
   it('has no status when it has no status line', () => {

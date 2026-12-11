@@ -3,8 +3,11 @@ import {
   MAX_IMAGE_BASE64,
   MAX_IMAGES,
   checkDecision,
+  checkFolder,
   checkImages,
-  checkStartOptions
+  checkStartOptions,
+  checkTaskId,
+  checkText
 } from './validate'
 
 const png = { mediaType: 'image/png', base64: 'AAAA' }
@@ -117,5 +120,32 @@ describe('checkDecision', () => {
   it('refuses more answers than Claude can ask questions', () => {
     const answers = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`q${i}`, 'a']))
     expect(() => checkDecision({ allow: true, answers })).toThrow('more answers than questions')
+  })
+})
+
+describe('what the window names things by', () => {
+  it('accepts a folder as a full path, or none', () => {
+    expect(checkFolder(' /work/notes/tasks ')).toBe('/work/notes/tasks')
+    expect(checkFolder(null)).toBeNull()
+  })
+
+  it('refuses a folder that is not a full path, or not a text', () => {
+    expect(() => checkFolder('notes/tasks')).toThrow('full path')
+    expect(() => checkFolder(7)).toThrow('could not be read')
+    expect(() => checkFolder('')).toThrow('could not be read')
+  })
+
+  it('accepts a task id, or no task', () => {
+    expect(checkTaskId(' DEMO-101 ')).toBe('DEMO-101')
+    expect(checkTaskId(null)).toBeNull()
+    expect(() => checkTaskId('   ')).toThrow('could not be read')
+    expect(() => checkTaskId('x'.repeat(201))).toThrow('could not be read')
+    expect(() => checkTaskId({ id: 'DEMO-101' })).toThrow('could not be read')
+  })
+
+  it('refuses a text that is empty or far too long', () => {
+    expect(checkText('plan.md')).toBe('plan.md')
+    expect(() => checkText('')).toThrow('could not be read')
+    expect(() => checkText('x'.repeat(5000))).toThrow('could not be read')
   })
 })
