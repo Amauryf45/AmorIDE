@@ -1,0 +1,169 @@
+// Reads one task file. Pure: text in, fields out, no disk access.
+//
+// Two formats are understood:
+// - the contract: a file that starts with YAML frontmatter (id, title, status...);
+// - the older one, read-only: a heading and bold lines such as
+//   "**Status:** [x] done" and "**Ticket:** DEMO-1".
+//
+// A file never makes this throw. What cannot be read becomes a "problem" on the
+// result, so the board can show the task as it is and say what is wrong.
+
+import { parse as parseYaml } from 'yaml'
+import type { BoardStatus } from '../../shared/types'
+
+export const CONTRACT_STATUSES: readonly BoardStatus[] = [
+  'todo',
+  'in-progress',
+  'in-review',
+  'done',
+  'dropped'
+]
+
+export interface ParsedFile {
+  format: 'contract' | 'legacy'
+  id?: string
+  title?: string
+  /** Undefined when the file says nothing about it. */
+  status?: BoardStatus
+  updated?: string
+  jira?: string
+  prs: string[]
+  problems: string[]
+}
+
+interface Frontmatter {
+  data: Record<string, unknown>
+  body: string
+  problem?: string
+}
+
+/** The frontmatter of a file, or undefined when it has none. */
+export function splitFrontmatter(text: string): Frontmatter | undefined {
+  // Some editors put an invisible mark (a BOM, code 0xFEFF) before the first character.
+  const start = text.charCodeAt(0) === 0xfeff ? 1 : 0
+  const lines = text.slice(start).split(/\r?\n/)
+  if (lines[0]?.trim() !== '---') return undefined
+  const end = lines.findIndex((line, index) => index > 0 && line.trim() === '---')
+  if (end === -1) {
+    return { data: {}, body: text, problem: 'The frontmatter is opened with --- and never closed.' }
+  }
+  const body = lines.slice(end + 1).join('\n')
+  try {
+    const data: unknown = parseYaml(lines.slice(1, end).join('\n'))
+    if (data === null || data === undefined) return { data: {}, body }
+    if (typeof data !== 'object' || Array.isArray(data)) {
+      return { data: {}, body, problem: 'The frontmatter is not a list of "key: value" lines.' }
+    }
+    return { data: data as Record<string, unknown>, body }
+  } catch (error) {
+    const reason = error instanceof Error ? error.message.split('\n')[0] : String(error)
+    return { data: {}, body, problem: `The frontmatter is not valid YAML: ${reason}` }
+  }
+}
+
+/** The first "# Heading" of a Markdown text. */
+export function firstHeading(text: string): string | undefined {
+  const match = /^#\s+(.+?)\s*#*\s*$/m.exec(text)
+  return match?.[1].trim() || undefined
+}
+
+function text(value: unknown): string | undefined {
+  if (typeof value === 'string') return value.trim() || undefined
+  if (typeof value === 'number') return String(value)
+  // YAML can read 2026-01-15 as a date.
+  if (value instanceof Date && !Number.isNaN(value.getTime()))
+    return value.toISOString().slice(0, 10)
+  return undefined
+}
+
+const URL = /https?:\/\/[^\s)>\]]+/g
+
+function parseContract(front: Frontmatter): ParsedFile {
+  const { data } = front
+  const problems = front.problem ? [front.problem] : []
+  let status: BoardStatus | undefined
+  const given = text(data.status)
+  if (given !== undefined) {
+    if ((CONTRACT_STATUSES as readonly string[]).includes(given)) status = given as BoardStatus
+    else {
+      status = 'unknown'
+      problems.push(`The status "${given}" is not one of: ${CONTRACT_STATUSES.join(', ')}.`)
+    }
+  } else if (!front.problem) {
+    status = 'unknown'
+    problems.push('The frontmatter has no status.')
+  }
+
+  const prs: string[] = []
+  const listed = data.prs === undefined || data.prs === null ? [] : [data.prs].flat()
+  for (const entry of listed) {
+    if (typeof entry === 'string' && /^https?:\/\/\S+$/.test(entry.trim())) prs.push(entry.trim())
+    else problems.push('An entry of "prs" is not a web address.')
+  }
+
+  const id = text(data.id)
+  // One broken frontmatter is one problem, not one per field it failed to give.
+  if (id === undefined && !front.problem) problems.push('The frontmatter has no id.')
+
+  return {
+    format: 'contract',
+    id,
+    title: text(data.title) ?? firstHeading(front.body),
+    status,
+    updated: text(data.updated),
+    jira: text(data.jira),
+    prs,
+    problems
+  }
+}
+
+/**
+ * The status written on an older "**Status:**" line. The box comes first
+ * ([x] done, [~] in progress, [ ] to do, [-] cancelled), then the words can
+ * say more: "[x] dropped" is dropped, "[~] in review" is in review.
+ */
+export function legacyStatus(line: string): BoardStatus {
+  const box = /^\[(.)\]/.exec(line.trim())?.[1]
+  const words = line.toLowerCase()
+  if (/\b(dropped|cancell?ed|abandoned)\b/.test(words) || box === '-') return 'dropped'
+  if (/\bin review\b/.test(words)) return 'in-review'
+  if (box === 'x' || box === 'X') return 'done'
+  if (box === '~') return 'in-progress'
+  if (box === ' ') return 'todo'
+  if (/\b(done|merged)\b/.test(words)) return 'done'
+  if (/\bin progress\b/.test(words)) return 'in-progress'
+  if (/\b(todo|to do|pending)\b/.test(words)) return 'todo'
+  return 'unknown'
+}
+
+/** Bold lines are looked for at the top of the file only, where the header is. */
+const HEADER_LINES = 30
+
+function parseLegacy(content: string): ParsedFile {
+  const fields = new Map<string, string>()
+  for (const line of content.split(/\r?\n/).slice(0, HEADER_LINES)) {
+    const match = /^\*\*([A-Za-z ]+):\*\*\s*(.*)$/.exec(line.trim())
+    if (match && !fields.has(match[1].toLowerCase())) fields.set(match[1].toLowerCase(), match[2])
+  }
+  const statusLine = fields.get('status')
+  return {
+    format: 'legacy',
+    title: firstHeading(content),
+    status: statusLine === undefined ? undefined : legacyStatus(statusLine),
+    updated: fields.get('updated')?.trim() || undefined,
+    jira: fields.get('ticket')?.trim() || undefined,
+    prs: (fields.get('pr') ?? '').match(URL) ?? [],
+    problems: []
+  }
+}
+
+/** Reads one task file, in whichever of the two formats it is written. */
+export function parseTaskFile(content: string): ParsedFile {
+  const front = splitFrontmatter(content)
+  return front ? parseContract(front) : parseLegacy(content)
+}
+
+/** "t1.2a" from "t1.2a-split-the-walk.md": the id an older subtask has by its file name. */
+export function idFromFileName(fileName: string): string | undefined {
+  return /^(t\d+(?:\.\d+)?[a-z]?)(?=[-_.])/i.exec(fileName)?.[1].toLowerCase()
+}
