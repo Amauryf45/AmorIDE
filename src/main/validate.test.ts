@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_IMAGE_BASE64, MAX_IMAGES, checkImages, checkStartOptions } from './validate'
+import {
+  MAX_IMAGE_BASE64,
+  MAX_IMAGES,
+  checkDecision,
+  checkImages,
+  checkStartOptions
+} from './validate'
 
 const png = { mediaType: 'image/png', base64: 'AAAA' }
 
@@ -64,5 +70,52 @@ describe('checkStartOptions', () => {
     expect(() =>
       checkStartOptions({ cwd: '/work/demo', title: 'Demo', permissionMode: 'anything' })
     ).toThrow('not known')
+  })
+})
+
+describe('checkDecision', () => {
+  it('accepts a plain yes and a plain no', () => {
+    expect(checkDecision({ allow: true })).toEqual({ allow: true })
+    expect(checkDecision({ allow: false })).toEqual({ allow: false })
+  })
+
+  it('keeps the answers of a yes and the message of a no, and nothing else', () => {
+    expect(
+      checkDecision({ allow: true, answers: { 'Tea or coffee?': 'Tea' }, message: 'ignored' })
+    ).toEqual({ allow: true, answers: { 'Tea or coffee?': 'Tea' } })
+    expect(checkDecision({ allow: false, message: 'Not now.', answers: { a: 'b' } })).toEqual({
+      allow: false,
+      message: 'Not now.'
+    })
+  })
+
+  it('cuts a text that is far too long', () => {
+    const cut = checkDecision({ allow: false, message: 'x'.repeat(10_000) })
+    expect(cut).toMatchObject({ allow: false })
+    expect(cut.allow === false && cut.message).toHaveLength(4000)
+  })
+
+  it('refuses what is not an answer', () => {
+    expect(() => checkDecision(null)).toThrow('could not be read')
+    expect(() => checkDecision({ allow: 'yes' })).toThrow('could not be read')
+    expect(() => checkDecision({ allow: false, message: 7 })).toThrow('could not be read')
+    expect(() => checkDecision({ allow: true, answers: ['Tea'] })).toThrow('could not be read')
+    expect(() => checkDecision({ allow: true, answers: { q: '' } })).toThrow('empty')
+    expect(() => checkDecision({ allow: true, answers: { q: 3 } })).toThrow('empty')
+  })
+
+  it('keeps the mode to go on in, and refuses one it does not know', () => {
+    expect(checkDecision({ allow: true, mode: 'acceptEdits' })).toEqual({
+      allow: true,
+      mode: 'acceptEdits'
+    })
+    expect(() => checkDecision({ allow: true, mode: 'anything' })).toThrow('not known')
+    // A refusal changes no mode.
+    expect(checkDecision({ allow: false, mode: 'acceptEdits' })).toEqual({ allow: false })
+  })
+
+  it('refuses more answers than Claude can ask questions', () => {
+    const answers = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`q${i}`, 'a']))
+    expect(() => checkDecision({ allow: true, answers })).toThrow('more answers than questions')
   })
 })

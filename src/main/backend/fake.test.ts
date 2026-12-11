@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ThreadEvent, ThreadState } from '../../shared/types'
-import { FAKE_COMMANDS, FAKE_HISTORY, FAKE_SESSION, FakeBackend } from './fake'
+import { FAKE_COMMANDS, FAKE_HISTORY, FAKE_QUESTIONS, FAKE_SESSION, FakeBackend } from './fake'
 import { StateTracker } from './state'
 
 type Kind = ThreadEvent['kind']
@@ -142,7 +142,7 @@ describe('an approval', () => {
       input: { file_path: '/work/demo/hello.txt' }
     })
 
-    backend.resolveApproval(id, asked.requestId, true)
+    backend.resolveApproval(id, asked.requestId, { allow: true })
     await until('idle again', () => states().at(-1) === 'idle')
     expect(states()).toEqual(['running', 'waiting', 'running', 'idle'])
     expect(of('approval_resolved')).toEqual([
@@ -156,7 +156,7 @@ describe('an approval', () => {
     const id = await backend.start({ cwd: '/work/demo', title: 'Demo' })
     backend.send(id, 'scenario: approval')
     await until('approval asked', () => of('approval').length === 1)
-    backend.resolveApproval(id, of('approval')[0].requestId, false)
+    backend.resolveApproval(id, of('approval')[0].requestId, { allow: false })
     await until('idle again', () => states().at(-1) === 'idle')
     expect(said(events)).toEqual(['I did not write the file.'])
   })
@@ -256,5 +256,99 @@ describe('subagents and background commands', () => {
     expect(states().at(-1)).toBe('idle')
     expect(of('task').at(-1)?.patch).toMatchObject({ id: 'task-slow', status: 'stopped' })
     expect(said(events).at(-1)).toBe('The subagent was stopped.')
+  })
+})
+
+describe('a question from Claude (P1)', () => {
+  it('reaches the app as an approval with the questions and their options', async () => {
+    const { backend, of, states, until } = setup()
+    const id = await backend.start({ cwd: '/work/demo', title: 'Demo' })
+    backend.send(id, 'scenario: question')
+    await until('question asked', () => of('approval').length === 1)
+
+    expect(states().at(-1)).toBe('waiting')
+    expect(of('approval')[0]).toMatchObject({
+      toolName: 'AskUserQuestion',
+      input: {
+        questions: [
+          { question: FAKE_QUESTIONS.drink, multiSelect: false },
+          { question: FAKE_QUESTIONS.extras, multiSelect: true }
+        ]
+      }
+    })
+  })
+
+  it('gets the answers back, by question', async () => {
+    const { backend, events, of, states, until } = setup()
+    const id = await backend.start({ cwd: '/work/demo', title: 'Demo' })
+    backend.send(id, 'scenario: question')
+    await until('question asked', () => of('approval').length === 1)
+    backend.resolveApproval(id, of('approval')[0].requestId, {
+      allow: true,
+      answers: { [FAKE_QUESTIONS.drink]: 'Coffee', [FAKE_QUESTIONS.extras]: 'Sugar, Napkin' }
+    })
+    await until('idle again', () => states().at(-1) === 'idle')
+    expect(said(events)).toEqual(['Drink: Coffee. Extras: Sugar, Napkin.'])
+  })
+
+  it('is told when I skip it', async () => {
+    const { backend, events, of, states, until } = setup()
+    const id = await backend.start({ cwd: '/work/demo', title: 'Demo' })
+    backend.send(id, 'scenario: question')
+    await until('question asked', () => of('approval').length === 1)
+    backend.resolveApproval(id, of('approval')[0].requestId, {
+      allow: false,
+      message: 'Not now.'
+    })
+    await until('idle again', () => states().at(-1) === 'idle')
+    expect(said(events)).toEqual(['No answer came. I was told: Not now.'])
+  })
+})
+
+describe('a plan proposed in plan mode (P2)', () => {
+  it('reaches the app with its text, and approving it ends plan mode', async () => {
+    const { backend, events, of, states, until } = setup()
+    const id = await backend.start({ cwd: '/work/demo', title: 'Demo', permissionMode: 'plan' })
+    backend.send(id, 'scenario: plan')
+    await until('plan proposed', () => of('approval').length === 1)
+
+    expect(states().at(-1)).toBe('waiting')
+    expect(of('approval')[0]).toMatchObject({
+      toolName: 'ExitPlanMode',
+      input: { planFilePath: '/work/demo/.claude/plans/say-hi.md' }
+    })
+    backend.resolveApproval(id, of('approval')[0].requestId, { allow: true })
+    await until('idle again', () => states().at(-1) === 'idle')
+    expect(of('mode')).toEqual([{ kind: 'mode', mode: 'default' }])
+    expect(said(events)).toEqual(['The plan is approved. I start now.'])
+  })
+
+  it('goes on in the mode chosen with the approval', async () => {
+    const { backend, of, states, until } = setup()
+    const id = await backend.start({ cwd: '/work/demo', title: 'Demo', permissionMode: 'plan' })
+    backend.send(id, 'scenario: plan')
+    await until('plan proposed', () => of('approval').length === 1)
+    backend.resolveApproval(id, of('approval')[0].requestId, { allow: true, mode: 'acceptEdits' })
+    await until('idle again', () => states().at(-1) === 'idle')
+    expect(of('mode')).toEqual([{ kind: 'mode', mode: 'acceptEdits' }])
+
+    // The mode holds for the next turn: an edit is no longer asked about.
+    backend.send(id, 'scenario: approval')
+    await until('second turn over', () => of('result').length === 2)
+    expect(of('approval')).toHaveLength(1)
+  })
+
+  it('stays in plan mode and passes on what should change when it is sent back', async () => {
+    const { backend, events, of, states, until } = setup()
+    const id = await backend.start({ cwd: '/work/demo', title: 'Demo', permissionMode: 'plan' })
+    backend.send(id, 'scenario: plan')
+    await until('plan proposed', () => of('approval').length === 1)
+    backend.resolveApproval(id, of('approval')[0].requestId, {
+      allow: false,
+      message: 'Use a .md file.'
+    })
+    await until('idle again', () => states().at(-1) === 'idle')
+    expect(of('mode')).toEqual([])
+    expect(said(events)).toEqual(['The plan was not approved. I was told: Use a .md file.'])
   })
 })

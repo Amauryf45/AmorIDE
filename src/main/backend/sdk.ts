@@ -10,6 +10,7 @@ import type {
   SlashCommand
 } from '@anthropic-ai/claude-agent-sdk'
 import type {
+  ApprovalDecision,
   AssistantBlock,
   HistoryItem,
   ImageAttachment,
@@ -266,15 +267,25 @@ export class SdkBackend implements ThreadBackend {
     await this.mustGet(threadId).query.setPermissionMode(mode)
   }
 
-  resolveApproval(threadId: string, requestId: string, allow: boolean): void {
+  resolveApproval(threadId: string, requestId: string, decision: ApprovalDecision): void {
     const thread = this.mustGet(threadId)
     const approval = thread.pending.get(requestId)
     if (!approval) return
     thread.pending.delete(requestId)
     approval.resolve(
-      allow
-        ? { behavior: 'allow', updatedInput: approval.input }
-        : { behavior: 'deny', message: 'The user declined this action.' }
+      decision.allow
+        ? {
+            behavior: 'allow',
+            // Answers to a question from Claude travel back inside the tool's own input.
+            updatedInput: decision.answers
+              ? { ...approval.input, answers: decision.answers }
+              : approval.input,
+            // For a plan: the mode to go on in, for this session only.
+            updatedPermissions: decision.mode
+              ? [{ type: 'setMode', mode: decision.mode, destination: 'session' }]
+              : undefined
+          }
+        : { behavior: 'deny', message: decision.message ?? 'The user declined this action.' }
     )
     this.emit(threadId, { kind: 'approval_resolved', requestId })
   }
@@ -442,6 +453,9 @@ export class SdkBackend implements ThreadBackend {
             slashCommands: message.slash_commands,
             mcpServers: message.mcp_servers.map(({ name, status }) => ({ name, status }))
           })
+        } else if (message.subtype === 'status' && message.permissionMode) {
+          // Claude Code changed the mode by itself, for example after a plan was approved.
+          this.emit(threadId, { kind: 'mode', mode: message.permissionMode })
         } else if (message.subtype === 'commands_changed') {
           // Skills found while working, for example in a subfolder: the new list replaces the old.
           this.emitCommands(threadId, message.commands)

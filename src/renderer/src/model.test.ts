@@ -1,12 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import type { SlashCommandInfo, ThreadEvent } from '../../shared/types'
 import {
+  NO_CHOICE,
+  answerOf,
+  answersOf,
   matchCommands,
+  modeAfterPlan,
+  pick,
+  readPlan,
+  readQuestions,
   reducer,
   runningTasks,
   slashQuery,
   toolSummary,
   type Action,
+  type QuestionView,
   type ThreadView
 } from './model'
 
@@ -373,5 +381,155 @@ describe('threads kept from an earlier run', () => {
   it('leave the list when closed', () => {
     const threads = [listed, { type: 'removed', id: 'old' } as Action].reduce(reducer, [])
     expect(threads.map((t) => t.id)).toEqual(['t'])
+  })
+})
+
+describe('a question from Claude', () => {
+  const drink: QuestionView = {
+    question: 'Tea or coffee?',
+    header: 'Drink',
+    multiSelect: false,
+    options: [
+      { label: 'Tea', description: 'Hot.' },
+      { label: 'Coffee', description: '' }
+    ]
+  }
+  const extras: QuestionView = {
+    question: 'Which extras?',
+    header: 'Extras',
+    multiSelect: true,
+    options: ['Sugar', 'Biscuit', 'Napkin'].map((label) => ({ label, description: '' }))
+  }
+
+  it('is read from the request, with what is missing filled in', () => {
+    expect(
+      readQuestions({
+        questions: [
+          {
+            question: 'Tea or coffee?',
+            header: 'Drink',
+            multiSelect: false,
+            options: [{ label: 'Tea', description: 'Hot.' }, { label: 'Coffee' }]
+          }
+        ]
+      })
+    ).toMatchObject([drink])
+  })
+
+  it('keeps the preview of an option, and drops an empty one', () => {
+    const [question] =
+      readQuestions({
+        questions: [
+          {
+            question: 'Which layout?',
+            options: [
+              { label: 'A', preview: '```\n| a |\n```' },
+              { label: 'B', preview: '  ' },
+              { label: 'C', preview: 7 }
+            ]
+          }
+        ]
+      }) ?? []
+    expect(question.options.map((option) => option.preview)).toEqual([
+      '```\n| a |\n```',
+      undefined,
+      undefined
+    ])
+  })
+
+  it('is not read when the request has another shape', () => {
+    expect(readQuestions(null)).toBeUndefined()
+    expect(readQuestions({ questions: [] })).toBeUndefined()
+    expect(readQuestions({ questions: [{ question: 'Why?' }] })).toBeUndefined()
+    expect(readQuestions({ questions: [{ question: 'Why?', options: [{}] }] })).toBeUndefined()
+  })
+
+  it('takes one choice when only one is allowed', () => {
+    const tea = pick(drink, NO_CHOICE, 'Tea')
+    const coffee = pick(drink, tea, 'Coffee')
+    expect(answerOf(drink, tea)).toBe('Tea')
+    expect(answerOf(drink, coffee)).toBe('Coffee')
+  })
+
+  it('takes several choices when allowed, in the order they are offered', () => {
+    let choice = pick(extras, NO_CHOICE, 'Napkin')
+    choice = pick(extras, choice, 'Sugar')
+    expect(answerOf(extras, choice)).toBe('Sugar, Napkin')
+    choice = pick(extras, choice, 'Sugar')
+    expect(answerOf(extras, choice)).toBe('Napkin')
+  })
+
+  it('takes my own words, alone or after the choices', () => {
+    expect(answerOf(drink, { picked: [], other: ' Water ', otherOn: true })).toBe('Water')
+    expect(answerOf(extras, { picked: ['Sugar'], other: 'A spoon', otherOn: true })).toBe(
+      'Sugar, A spoon'
+    )
+  })
+
+  it('drops my own words once an offered choice replaces them', () => {
+    const typed = { picked: [], other: 'Water', otherOn: true }
+    expect(answerOf(drink, pick(drink, typed, 'Tea'))).toBe('Tea')
+    // Typed and then switched off: the words stay in the box and do not count.
+    expect(answerOf(extras, { picked: [], other: 'A spoon', otherOn: false })).toBeUndefined()
+  })
+
+  it('has no answer while nothing is chosen, or only spaces are typed', () => {
+    expect(answerOf(drink, NO_CHOICE)).toBeUndefined()
+    expect(answerOf(drink, { picked: [], other: '   ', otherOn: true })).toBeUndefined()
+  })
+
+  it('is sent only when every question has an answer, by question text', () => {
+    const tea = pick(drink, NO_CHOICE, 'Tea')
+    expect(answersOf([drink, extras], [tea, NO_CHOICE])).toBeUndefined()
+    expect(answersOf([drink, extras], [tea, pick(extras, NO_CHOICE, 'Biscuit')])).toEqual({
+      'Tea or coffee?': 'Tea',
+      'Which extras?': 'Biscuit'
+    })
+  })
+})
+
+describe('a proposed plan', () => {
+  it('is read with its text and, when given, its file', () => {
+    expect(readPlan({ plan: '# Plan', planFilePath: '/work/demo/plan.md' })).toEqual({
+      plan: '# Plan',
+      planFilePath: '/work/demo/plan.md'
+    })
+    expect(readPlan({ plan: '# Plan' })).toEqual({ plan: '# Plan', planFilePath: undefined })
+  })
+
+  it('is not read when the request carries no plan', () => {
+    expect(readPlan({})).toBeUndefined()
+    expect(readPlan({ plan: '  ' })).toBeUndefined()
+    expect(readPlan(null)).toBeUndefined()
+  })
+
+  it('offers first the mode the thread was in before plan mode', () => {
+    const mode = (value: string): ThreadEvent => ({ kind: 'mode', mode: value })
+    // Not known: the thread was first seen in plan mode.
+    expect(modeAfterPlan(threadAfter([{ ...init, permissionMode: 'plan' }]))).toBe('default')
+    expect(modeAfterPlan(threadAfter([init, mode('auto'), mode('plan')]))).toBe('auto')
+    // Still remembered when the session is announced again, in plan mode, at the next turn.
+    expect(
+      modeAfterPlan(
+        threadAfter([init, mode('acceptEdits'), mode('plan'), { ...init, permissionMode: 'plan' }])
+      )
+    ).toBe('acceptEdits')
+    // A mode this app has no name for is not offered.
+    expect(modeAfterPlan(threadAfter([init, mode('dontAsk'), mode('plan')]))).toBe('default')
+  })
+
+  it('remembers that mode too when I switch to plan mode myself', () => {
+    const [thread] = [
+      { type: 'created', id: 't', cwd: CWD, title: 'Demo' } as Action,
+      { type: 'event', id: 't', event: init, at: 1 } as Action,
+      { type: 'mode', id: 't', mode: 'acceptEdits' } as Action,
+      { type: 'mode', id: 't', mode: 'plan' } as Action
+    ].reduce(reducer, [])
+    expect(modeAfterPlan(thread)).toBe('acceptEdits')
+  })
+
+  it('changes the mode shown for the thread once approved', () => {
+    const thread = threadAfter([init, { kind: 'mode', mode: 'acceptEdits' }])
+    expect(thread.mode).toBe('acceptEdits')
   })
 })

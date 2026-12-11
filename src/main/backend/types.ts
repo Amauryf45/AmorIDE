@@ -1,4 +1,5 @@
 import type {
+  ApprovalDecision,
   ImageAttachment,
   PermissionModeName,
   SessionHistory,
@@ -57,7 +58,7 @@ export interface ThreadBackend {
   stopTask(threadId: string, taskId: string): Promise<void>
   setPermissionMode(threadId: string, mode: PermissionModeName): Promise<void>
   /** Answers an approval the thread is waiting on. Unknown or already answered: nothing happens. */
-  resolveApproval(threadId: string, requestId: string, allow: boolean): void
+  resolveApproval(threadId: string, requestId: string, decision: ApprovalDecision): void
   /** Past sessions of a folder, most recent first. */
   listSessions(dir: string): Promise<SessionSummary[]>
   history(dir: string, sessionId: string): Promise<SessionHistory>

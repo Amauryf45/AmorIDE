@@ -9,7 +9,7 @@ import { SdkBackend } from './backend/sdk'
 import type { ThreadEventSink } from './backend/types'
 import { Store } from './store'
 import { ThreadService } from './thread-service'
-import { checkImages, checkStartOptions } from './validate'
+import { checkDecision, checkImages, checkStartOptions } from './validate'
 
 let mainWindow: BrowserWindow | undefined
 
@@ -24,6 +24,13 @@ const toWindow: ThreadEventSink = (threadId, event) => {
  * tests. A packaged app ignores it: what you install always runs real threads.
  */
 const useFake = !app.isPackaged && process.env.AMORIDE_BACKEND === 'fake'
+
+/**
+ * AMORIDE_HIDE_WINDOW=1 keeps the window off the screen, for tests: they then
+ * run without taking the focus, and a click on the real screen cannot close
+ * the app under them. A packaged app ignores it.
+ */
+const hideWindow = !app.isPackaged && process.env.AMORIDE_HIDE_WINDOW === '1'
 
 /** AMORIDE_USER_DATA puts everything the app keeps in another folder, for tests. */
 const dataDir = process.env.AMORIDE_USER_DATA
@@ -103,8 +110,8 @@ function registerIpc(): void {
   handle('thread:mode', (threadId: string, mode: PermissionModeName) =>
     threads.setPermissionMode(threadId, mode)
   )
-  handle('thread:approval', (threadId: string, requestId: string, allow: boolean) =>
-    threads.resolveApproval(threadId, requestId, allow)
+  handle('thread:approval', (threadId: string, requestId: string, decision: unknown) =>
+    threads.resolveApproval(threadId, requestId, checkDecision(decision))
   )
   handle('sessions:list', (dir: string) => threads.listSessions(dir))
   handle('sessions:history', (dir: string, sessionId: string) => threads.history(dir, sessionId))
@@ -148,13 +155,17 @@ function createWindow(): void {
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,
+      // A hidden window must keep working at full speed, or tests stall.
+      backgroundThrottling: !hideWindow,
       contextIsolation: true,
       nodeIntegration: false
     }
   })
   mainWindow = window
 
-  window.on('ready-to-show', () => window.show())
+  window.on('ready-to-show', () => {
+    if (!hideWindow) window.show()
+  })
   window.on('closed', () => {
     if (mainWindow === window) mainWindow = undefined
   })

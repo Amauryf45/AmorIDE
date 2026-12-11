@@ -56,8 +56,64 @@ export interface SlashCommandInfo {
   builtin: boolean
 }
 
+/**
+ * Where a task of the board stands. The first five are the task contract
+ * (docs/spec.md section 7). "unknown" is for a file that does not say, or
+ * says it in a way that cannot be read.
+ */
+export type BoardStatus = 'todo' | 'in-progress' | 'in-review' | 'done' | 'dropped' | 'unknown'
+
+export interface BoardSubtask {
+  id: string
+  title: string
+  status: BoardStatus
+  /** Its file, relative to the task folder. */
+  file: string
+  /** What could not be read in this file. Empty when all is well. */
+  problems: string[]
+}
+
+/** One task of the board, read from a folder. */
+export interface BoardTask {
+  id: string
+  title: string
+  status: BoardStatus
+  /** "contract" for YAML frontmatter, "legacy" for the older bold lines. */
+  format: 'contract' | 'legacy'
+  /** The task folder, as a full path. */
+  folder: string
+  /** The file the task was read from, relative to the folder. Missing when there is none. */
+  entryFile?: string
+  updated?: string
+  jira?: string
+  prs: string[]
+  subtasks: BoardSubtask[]
+  /** Done subtasks over all subtasks, dropped ones left out. */
+  progress: { done: number; total: number }
+  /** What could not be read. The task is listed all the same. */
+  problems: string[]
+}
+
 export type PermissionModeName =
   'default' | 'acceptEdits' | 'bypassPermissions' | 'plan' | 'dontAsk' | 'auto'
+
+/** My answer to something a thread is waiting on me for. */
+export type ApprovalDecision =
+  | {
+      allow: true
+      /**
+       * For a question from Claude: my answer to each question, by the question's
+       * own text. Several choices are joined with ", ", as Claude Code expects.
+       */
+      answers?: Record<string, string>
+      /** For a plan: the permission mode the thread goes on in. Left out: Claude Code decides. */
+      mode?: PermissionModeName
+    }
+  | {
+      allow: false
+      /** What Claude is told. Left out: a plain "declined". */
+      message?: string
+    }
 
 export interface StartThreadOptions {
   cwd: string
@@ -87,6 +143,8 @@ export type ThreadEvent =
       mcpServers: { name: string; status: string }[]
     }
   | { kind: 'delta'; text: string }
+  /** The permission mode changed during a turn, for example when a plan was approved. */
+  | { kind: 'mode'; mode: string }
   | {
       kind: 'assistant'
       blocks: AssistantBlock[]
@@ -185,7 +243,7 @@ export interface AmorApi {
   interrupt(threadId: string): Promise<void>
   stopTask(threadId: string, taskId: string): Promise<void>
   setPermissionMode(threadId: string, mode: PermissionModeName): Promise<void>
-  resolveApproval(threadId: string, requestId: string, allow: boolean): Promise<void>
+  resolveApproval(threadId: string, requestId: string, decision: ApprovalDecision): Promise<void>
   listSessions(dir: string): Promise<SessionSummary[]>
   sessionHistory(dir: string, sessionId: string): Promise<SessionHistory>
   onThreadEvent(listener: (envelope: ThreadEventEnvelope) => void): () => void

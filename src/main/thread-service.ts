@@ -7,6 +7,7 @@
 
 import { randomUUID } from 'node:crypto'
 import type {
+  ApprovalDecision,
   ImageAttachment,
   OpenedThread,
   PermissionModeName,
@@ -150,8 +151,8 @@ export class ThreadService {
     return this.backend.setPermissionMode(this.mustBeAwake(threadId), mode)
   }
 
-  resolveApproval(threadId: string, requestId: string, allow: boolean): void {
-    this.backend.resolveApproval(this.mustBeAwake(threadId), requestId, allow)
+  resolveApproval(threadId: string, requestId: string, decision: ApprovalDecision): void {
+    this.backend.resolveApproval(this.mustBeAwake(threadId), requestId, decision)
   }
 
   listSessions(dir: string): Promise<SessionSummary[]> {

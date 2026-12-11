@@ -13,6 +13,7 @@ import {
   STATE_LABEL,
   folderName,
   matchCommands,
+  modeAfterPlan,
   reducer,
   runningTasks,
   slashOptionId,
@@ -21,6 +22,7 @@ import {
   type Item,
   type SessionFacts
 } from './model'
+import { ApprovalCard } from './Approvals'
 import { Prose } from './Prose'
 import { SlashMenu } from './SlashMenu'
 import { TaskPanel } from './TaskPanel'
@@ -677,39 +679,15 @@ function App(): React.JSX.Element {
                 {active.approvals.length > 0 && (
                   <div className="dock">
                     {active.approvals.map((approval) => (
-                      <div key={approval.requestId} className="approval" data-testid="approval">
-                        <div className="approval-head">
-                          <strong>
-                            {approval.title ?? `Claude wants to use ${approval.toolName}`}
-                          </strong>
-                          <span className="tool-summary">
-                            {toolSummary(approval.input, active.cwd)}
-                          </span>
-                        </div>
-                        <details>
-                          <summary>Show the full request</summary>
-                          <pre>{JSON.stringify(approval.input, null, 2)}</pre>
-                        </details>
-                        <div className="approval-actions">
-                          <button
-                            className="primary"
-                            data-testid="allow"
-                            onClick={() =>
-                              void window.api.resolveApproval(active.id, approval.requestId, true)
-                            }
-                          >
-                            Allow
-                          </button>
-                          <button
-                            data-testid="deny"
-                            onClick={() =>
-                              void window.api.resolveApproval(active.id, approval.requestId, false)
-                            }
-                          >
-                            Deny
-                          </button>
-                        </div>
-                      </div>
+                      <ApprovalCard
+                        key={approval.requestId}
+                        approval={approval}
+                        cwd={active.cwd}
+                        modeAfterPlan={modeAfterPlan(active)}
+                        onDecide={(decision) =>
+                          void window.api.resolveApproval(active.id, approval.requestId, decision)
+                        }
+                      />
                     ))}
                   </div>
                 )}

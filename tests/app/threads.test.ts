@@ -202,3 +202,133 @@ describe('a pasted image (P4)', () => {
     expect(await w.page.getByTestId('attachments').count()).toBe(0)
   })
 })
+
+describe('a question from Claude (P1)', () => {
+  const questions = (): ReturnType<AppWindow['page']['getByTestId']> =>
+    w.page.getByTestId('question')
+
+  it('shows the options, and sends back one choice and several choices', async () => {
+    await w.send('scenario: question')
+    await w.page.getByTestId('question-card').waitFor()
+    expect(await w.state()).toBe('waiting')
+    expect(await questions().count()).toBe(2)
+    expect(await questions().first().innerText()).toContain('Which drink should I order?')
+    expect(await questions().first().innerText()).toContain('Black, no sugar.')
+
+    // Nothing can be sent until every question has an answer.
+    const sendAnswers = w.page.getByTestId('answer-send')
+    expect(await sendAnswers.isDisabled()).toBe(true)
+    await questions().first().getByText('Coffee').click()
+    expect(await sendAnswers.isDisabled()).toBe(true)
+    await questions().nth(1).getByText('Napkin').click()
+    await questions().nth(1).getByText('Sugar').click()
+    await sendAnswers.click()
+
+    await w.page.getByText('Drink: Coffee. Extras: Sugar, Napkin.').waitFor()
+    await w.waitForState('idle')
+    expect(await w.page.getByTestId('question-card').count()).toBe(0)
+  })
+
+  it('sends back my own words', async () => {
+    await w.send('scenario: question')
+    await w.page.getByTestId('question-card').waitFor()
+    await questions().first().getByPlaceholder('Write your own answer').fill('Water')
+    await questions().nth(1).getByText('Biscuit').click()
+    await questions().nth(1).getByPlaceholder('Write your own answer').fill('a spoon')
+    await w.page.getByTestId('answer-send').click()
+    await w.page.getByText('Drink: Water. Extras: Biscuit, a spoon.').waitFor()
+  })
+
+  it('shows the preview of the option I point at, to compare before choosing', async () => {
+    await w.send('scenario: preview')
+    await w.page.getByTestId('question-card').waitFor()
+    const preview = w.page.getByTestId('option-preview')
+    // Before anything is pointed at: the first option that has a preview.
+    expect(await preview.innerText()).toContain('| list | detail   |')
+
+    await questions().first().getByText('Stacked').hover()
+    await expect.poll(() => preview.innerText()).toContain('| detail   |\n+----------+')
+    expect(await preview.locator('pre').count()).toBe(1)
+
+    await questions().first().getByText('You choose').hover()
+    await expect.poll(() => preview.innerText()).toContain('Nothing to preview for this option.')
+
+    await questions().first().getByText('Stacked').click()
+    await w.page.getByTestId('answer-send').click()
+    await w.page.getByText('Layout: Stacked.').waitFor()
+  })
+
+  it('tells Claude when I skip', async () => {
+    await w.send('scenario: question')
+    await w.page.getByTestId('answer-skip').click()
+    await w.page.getByText('No answer came. I was told: The user chose not to answer.').waitFor()
+    await w.waitForState('idle')
+  })
+})
+
+describe('a plan proposed in plan mode (P2)', () => {
+  it('shows the plan rendered, and approving it ends plan mode', async () => {
+    await w.send('hello')
+    await w.waitForState('idle')
+    await w.page.getByTestId('mode-select').selectOption('plan')
+    await w.send('scenario: plan')
+
+    const card = w.page.getByTestId('plan-card')
+    await card.waitFor()
+    expect(await w.state()).toBe('waiting')
+    // Rendered: a heading, a list and bold text, not the Markdown source.
+    const body = w.page.getByTestId('plan-body')
+    expect(await body.locator('h2').innerText()).toBe('Say hi in a file')
+    expect(await body.locator('ol > li').count()).toBe(2)
+    expect(await body.locator('strong').innerText()).toBe('hi')
+    expect(await body.innerText()).not.toContain('##')
+    expect(await card.innerText()).toContain('.claude/plans/say-hi.md')
+
+    await w.page.getByTestId('plan-approve').click()
+    await w.page.getByText('The plan is approved. I start now.').waitFor()
+    await w.waitForState('idle')
+    expect(await w.page.getByTestId('mode-select').inputValue()).toBe('default')
+  })
+
+  it('goes on in the mode chosen with the approval, offering first the one before plan mode', async () => {
+    await w.send('hello')
+    await w.waitForState('idle')
+    await w.page.getByTestId('mode-select').selectOption('acceptEdits')
+    await w.page.getByTestId('mode-select').selectOption('plan')
+    await w.send('scenario: plan')
+    await w.page.getByTestId('plan-card').waitFor()
+
+    const then = w.page.getByTestId('plan-mode')
+    expect(await then.inputValue()).toBe('acceptEdits')
+    // Plan mode itself is not a way to go on.
+    expect(await then.locator('option').allInnerTexts()).toEqual([
+      'Ask before acting',
+      'Edit files without asking',
+      'Auto'
+    ])
+    await w.page.getByTestId('plan-approve').click()
+    await w.page.getByText('The plan is approved. I start now.').waitFor()
+    await w.waitForState('idle')
+    expect(await w.page.getByTestId('mode-select').inputValue()).toBe('acceptEdits')
+
+    // The mode is real, not only shown: an edit goes through without a card.
+    await w.send('scenario: approval')
+    await w.page.getByText('I wrote hello.txt.').waitFor()
+    expect(await w.page.getByTestId('approval').count()).toBe(0)
+  })
+
+  it('sends the plan back with what should change', async () => {
+    await w.send('scenario: plan')
+    await w.page.getByTestId('plan-card').waitFor()
+    await w.page.getByTestId('plan-feedback').fill('Use a .md file.')
+    // With a change written, approving as it is makes no sense.
+    expect(await w.page.getByTestId('plan-approve').isDisabled()).toBe(true)
+    await w.page.getByTestId('plan-reject').click()
+    await w.page
+      .getByText(
+        'I was told: The user did not approve the plan and asks for this change: Use a .md file.'
+      )
+      .waitFor()
+    await w.waitForState('idle')
+  })
+})

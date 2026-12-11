@@ -10,6 +10,7 @@
 
 import { randomUUID } from 'node:crypto'
 import type {
+  ApprovalDecision,
   ImageAttachment,
   PermissionModeName,
   SessionHistory,
@@ -69,6 +70,13 @@ export const FAKE_COMMANDS: SlashCommandInfo[] = [
   }
 ]
 
+/** The questions of the "question" scenario. Answers come back keyed by these texts. */
+export const FAKE_QUESTIONS = {
+  drink: 'Which drink should I order?',
+  extras: 'Which extras do you want?',
+  layout: 'Which layout do you prefer?'
+}
+
 /** Modes in which a file edit is not asked about, as in Claude Code. */
 const EDITS_WITHOUT_ASKING: readonly string[] = ['acceptEdits', 'bypassPermissions']
 
@@ -84,7 +92,7 @@ interface FakeThread {
   queue: Promise<void>
   /** The turn that is running, if any. Aborting it is what Stop does. */
   turn: AbortController | undefined
-  pending: Map<string, (allow: boolean) => void>
+  pending: Map<string, (decision: ApprovalDecision) => void>
   tasks: Map<string, ReturnType<typeof setInterval>>
   /** What the thread says by itself once everything alongside has ended. */
   followUp: (() => string) | undefined
@@ -97,8 +105,10 @@ interface Script {
   say(text: string): Promise<void>
   tool(name: string, input: unknown): Promise<void>
   /** Shows an approval card and waits for the answer. */
-  ask(toolName: string, input: unknown, title?: string): Promise<boolean>
+  ask(toolName: string, input: unknown, title?: string): Promise<ApprovalDecision>
   pause(steps?: number): Promise<void>
+  /** Changes the permission mode in the middle of a turn, as Claude Code does. */
+  setMode(mode: PermissionModeName): void
   /** Starts a subagent or a background command that ends by itself after `steps`. */
   startTask(patch: TaskPatch, steps: number, summary: string): void
   subagentStep(toolUseId: string, name: string, input: unknown): void
@@ -113,8 +123,92 @@ const SCENARIOS: Record<string, Scenario> = {
     await s.tool('Write', input)
     const allowed =
       EDITS_WITHOUT_ASKING.includes(s.thread.mode) ||
-      (await s.ask('Write', input, 'Claude wants to write hello.txt'))
+      (await s.ask('Write', input, 'Claude wants to write hello.txt')).allow
     await s.say(allowed ? 'I wrote hello.txt.' : 'I did not write the file.')
+  },
+
+  /** Claude asks two questions: one with a single choice, one with several. */
+  question: async (s) => {
+    const input = {
+      questions: [
+        {
+          question: FAKE_QUESTIONS.drink,
+          header: 'Drink',
+          multiSelect: false,
+          options: [
+            { label: 'Tea', description: 'Hot, with milk.' },
+            { label: 'Coffee', description: 'Black, no sugar.' }
+          ]
+        },
+        {
+          question: FAKE_QUESTIONS.extras,
+          header: 'Extras',
+          multiSelect: true,
+          options: [
+            { label: 'Sugar', description: 'One spoon.' },
+            { label: 'Biscuit', description: 'On the side.' },
+            { label: 'Napkin', description: '' }
+          ]
+        }
+      ]
+    }
+    await s.tool('AskUserQuestion', input)
+    const decision = await s.ask('AskUserQuestion', input)
+    if (!decision.allow) {
+      await s.say(`No answer came. I was told: ${decision.message ?? 'nothing'}`)
+      return
+    }
+    const drink = decision.answers?.[FAKE_QUESTIONS.drink] ?? 'no answer'
+    const extras = decision.answers?.[FAKE_QUESTIONS.extras] ?? 'no answer'
+    await s.say(`Drink: ${drink}. Extras: ${extras}.`)
+  },
+
+  /** A question whose options come with a preview to compare. */
+  preview: async (s) => {
+    const input = {
+      questions: [
+        {
+          question: FAKE_QUESTIONS.layout,
+          header: 'Layout',
+          multiSelect: false,
+          options: [
+            {
+              label: 'Side by side',
+              description: 'The list on the left.',
+              preview: '```\n+------+----------+\n| list | detail   |\n+------+----------+\n```'
+            },
+            {
+              label: 'Stacked',
+              description: 'The list on top.',
+              preview:
+                '```\n+----------+\n| list     |\n+----------+\n| detail   |\n+----------+\n```'
+            },
+            { label: 'You choose', description: 'No preference.' }
+          ]
+        }
+      ]
+    }
+    await s.tool('AskUserQuestion', input)
+    const decision = await s.ask('AskUserQuestion', input)
+    const layout = decision.allow ? decision.answers?.[FAKE_QUESTIONS.layout] : undefined
+    await s.say(`Layout: ${layout ?? 'no answer'}.`)
+  },
+
+  /** Claude proposes a plan, as it does at the end of plan mode. */
+  plan: async (s) => {
+    const input = {
+      plan: '## Say hi in a file\n\n1. Create `hello.txt`.\n2. Write **hi** in it.\n',
+      planFilePath: `${s.thread.cwd}/.claude/plans/say-hi.md`
+    }
+    await s.tool('ExitPlanMode', input)
+    const decision = await s.ask('ExitPlanMode', input)
+    if (!decision.allow) {
+      await s.say(`The plan was not approved. I was told: ${decision.message ?? 'nothing'}`)
+      return
+    }
+    // As in Claude Code, an approved plan ends plan mode, for the mode that was asked.
+    s.setMode(decision.mode ?? 'default')
+    await s.say('The plan is approved. I start now.')
   },
 
   /** A long answer, to try Stop and the layout of a long thread. */
@@ -226,8 +320,8 @@ export class FakeBackend implements ThreadBackend {
     this.mustGet(threadId).mode = mode
   }
 
-  resolveApproval(threadId: string, requestId: string, allow: boolean): void {
-    this.mustGet(threadId).pending.get(requestId)?.(allow)
+  resolveApproval(threadId: string, requestId: string, decision: ApprovalDecision): void {
+    this.mustGet(threadId).pending.get(requestId)?.(decision)
   }
 
   async listSessions(): Promise<SessionSummary[]> {
@@ -340,6 +434,10 @@ export class FakeBackend implements ThreadBackend {
     return {
       thread,
       pause,
+      setMode: (mode) => {
+        thread.mode = mode
+        this.emit(thread.id, { kind: 'mode', mode })
+      },
       say: async (reply) => {
         // Streamed in pieces first, then given whole, as the SDK does.
         for (const piece of reply.match(/\S+\s*/g) ?? []) {
@@ -353,7 +451,7 @@ export class FakeBackend implements ThreadBackend {
         assistant([{ type: 'tool_use', name, input }])
       },
       ask: (toolName, input, title) =>
-        new Promise<boolean>((resolve, reject) => {
+        new Promise<ApprovalDecision>((resolve, reject) => {
           const requestId = randomUUID()
           const settle = (): void => {
             thread.pending.delete(requestId)
@@ -364,9 +462,9 @@ export class FakeBackend implements ThreadBackend {
             settle()
             reject(new Interrupted())
           }
-          thread.pending.set(requestId, (allow) => {
+          thread.pending.set(requestId, (decision) => {
             settle()
-            resolve(allow)
+            resolve(decision)
           })
           signal.addEventListener('abort', onAbort, { once: true })
           this.emit(thread.id, { kind: 'approval', requestId, toolName, input, title })

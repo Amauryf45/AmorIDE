@@ -32,11 +32,15 @@ export async function launch(userData?: string): Promise<AppWindow> {
   delete env.ELECTRON_RUN_AS_NODE
   delete env.AMORIDE_SMOKE
   env.AMORIDE_BACKEND = 'fake'
+  // Off the screen: the tests do not take the focus, and nothing on screen can disturb them.
+  env.AMORIDE_HIDE_WINDOW = '1'
   delete env.AMORIDE_USER_DATA
   if (userData) env.AMORIDE_USER_DATA = userData
 
   const app = await electron.launch({ args: ['.'], cwd: repoRoot, env })
   const page = await app.firstWindow()
+  // A step that cannot be done fails soon, instead of waiting for ever.
+  page.setDefaultTimeout(10_000)
   const input = page.getByTestId('composer-input')
   const threadState = page.getByTestId('thread-state')
 

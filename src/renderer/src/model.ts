@@ -80,6 +80,8 @@ export interface ThreadView {
    */
   loaded: boolean
   mode?: string
+  /** The mode the thread was in before it went into plan mode, when that was seen. */
+  modeBeforePlan?: string
   items: Item[]
   streaming: string
   approvals: Approval[]
@@ -188,6 +190,125 @@ export function matchCommands(commands: SlashCommandInfo[], query: string): Slas
     .map((entry) => entry.command)
 }
 
+/** One question from Claude, with the choices it offers. */
+export interface QuestionView {
+  question: string
+  header: string
+  multiSelect: boolean
+  options: {
+    label: string
+    description: string
+    /** Something to look at before choosing: a mock-up or a code sample, as Markdown. */
+    preview?: string
+  }[]
+}
+
+/**
+ * The questions of an AskUserQuestion request, or undefined when the request
+ * does not have the shape this app knows. The input comes from Claude Code and
+ * is not trusted to have it.
+ */
+export function readQuestions(input: unknown): QuestionView[] | undefined {
+  const list = (input as { questions?: unknown } | null)?.questions
+  if (!Array.isArray(list) || list.length === 0) return undefined
+  const questions: QuestionView[] = []
+  for (const entry of list as Record<string, unknown>[]) {
+    if (typeof entry?.question !== 'string' || !Array.isArray(entry.options)) return undefined
+    const options: QuestionView['options'] = []
+    for (const option of entry.options as Record<string, unknown>[]) {
+      if (typeof option?.label !== 'string') return undefined
+      options.push({
+        label: option.label,
+        description: typeof option.description === 'string' ? option.description : '',
+        preview:
+          typeof option.preview === 'string' && option.preview.trim() ? option.preview : undefined
+      })
+    }
+    questions.push({
+      question: entry.question,
+      header: typeof entry.header === 'string' ? entry.header : '',
+      multiSelect: entry.multiSelect === true,
+      options
+    })
+  }
+  return questions
+}
+
+/** What I have chosen so far for one question. */
+export interface Choice {
+  /** Labels of the offered options I picked. */
+  picked: string[]
+  /** My own answer, typed. It counts only while `otherOn` is true. */
+  other: string
+  otherOn: boolean
+}
+
+export const NO_CHOICE: Choice = { picked: [], other: '', otherOn: false }
+
+/** The choice after a click on one offered option. */
+export function pick(question: QuestionView, choice: Choice, label: string): Choice {
+  if (!question.multiSelect) return { ...choice, picked: [label], otherOn: false }
+  const picked = choice.picked.includes(label)
+    ? choice.picked.filter((entry) => entry !== label)
+    : // Kept in the order the options are offered, whatever the order of the clicks.
+      question.options.map((o) => o.label).filter((l) => l === label || choice.picked.includes(l))
+  return { ...choice, picked }
+}
+
+/** The answer to send for one question, or undefined while there is none. */
+export function answerOf(question: QuestionView, choice: Choice): string | undefined {
+  const own = choice.otherOn ? choice.other.trim() : ''
+  const parts = question.multiSelect ? [...choice.picked] : choice.picked.slice(0, 1)
+  if (own) parts.push(own)
+  // Claude Code expects several choices as one text, joined with ", ".
+  return parts.length > 0 ? parts.join(', ') : undefined
+}
+
+/** The answers to send, by question text. Undefined until every question has one. */
+export function answersOf(
+  questions: QuestionView[],
+  choices: Choice[]
+): Record<string, string> | undefined {
+  const answers: Record<string, string> = {}
+  for (const [index, question] of questions.entries()) {
+    const answer = answerOf(question, choices[index] ?? NO_CHOICE)
+    if (answer === undefined) return undefined
+    answers[question.question] = answer
+  }
+  return answers
+}
+
+/** A plan proposed at the end of plan mode. */
+export interface PlanView {
+  plan: string
+  planFilePath?: string
+}
+
+/** The plan of an ExitPlanMode request, or undefined when it carries none. */
+export function readPlan(input: unknown): PlanView | undefined {
+  const record = input as { plan?: unknown; planFilePath?: unknown } | null
+  if (typeof record?.plan !== 'string' || !record.plan.trim()) return undefined
+  return {
+    plan: record.plan,
+    planFilePath: typeof record.planFilePath === 'string' ? record.planFilePath : undefined
+  }
+}
+
+/**
+ * The mode offered first when a plan is approved: the one the thread was in
+ * before plan mode, or "ask before acting" when that is not known.
+ */
+export function modeAfterPlan(thread: ThreadView): PermissionModeName {
+  const before = MODES.find((mode) => mode.value === thread.modeBeforePlan)?.value
+  return before && before !== 'plan' ? before : 'default'
+}
+
+function withMode(thread: ThreadView, mode: string): ThreadView {
+  if (mode === thread.mode) return thread
+  const entersPlan = mode === 'plan' && thread.mode !== undefined
+  return { ...thread, mode, modeBeforePlan: entersPlan ? thread.mode : thread.modeBeforePlan }
+}
+
 export function runningTasks(thread: ThreadView): TaskView[] {
   return thread.tasks.filter((task) => task.status === 'running')
 }
@@ -266,10 +387,9 @@ function applyEvent(thread: ThreadView, event: ThreadEvent, at: number): ThreadV
       const known = thread.items.some(
         (item) => item.kind === 'session' && item.facts.sessionId === event.sessionId
       )
-      if (known) return { ...thread, mode: event.permissionMode }
+      if (known) return withMode(thread, event.permissionMode)
       return {
-        ...thread,
-        mode: event.permissionMode,
+        ...withMode(thread, event.permissionMode),
         items: [
           ...thread.items,
           {
@@ -289,6 +409,8 @@ function applyEvent(thread: ThreadView, event: ThreadEvent, at: number): ThreadV
     }
     case 'delta':
       return { ...thread, streaming: thread.streaming + event.text }
+    case 'mode':
+      return withMode(thread, event.mode)
     case 'assistant':
       return applyAssistant(thread, event)
     case 'task':
@@ -415,7 +537,7 @@ export function reducer(threads: ThreadView[], action: Action): ThreadView[] {
         items: [...t.items, { kind: 'note', tone: action.tone, text: action.text }]
       }))
     case 'mode':
-      return update(threads, action.id, (t) => ({ ...t, mode: action.mode }))
+      return update(threads, action.id, (t) => withMode(t, action.mode))
     case 'event':
       return update(threads, action.id, (t) => applyEvent(t, action.event, action.at))
   }

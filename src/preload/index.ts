@@ -15,8 +15,8 @@ const api: AmorApi = {
   stopTask: (threadId, taskId) => ipcRenderer.invoke('thread:stopTask', threadId, taskId),
   interrupt: (threadId) => ipcRenderer.invoke('thread:interrupt', threadId),
   setPermissionMode: (threadId, mode) => ipcRenderer.invoke('thread:mode', threadId, mode),
-  resolveApproval: (threadId, requestId, allow) =>
-    ipcRenderer.invoke('thread:approval', threadId, requestId, allow),
+  resolveApproval: (threadId, requestId, decision) =>
+    ipcRenderer.invoke('thread:approval', threadId, requestId, decision),
   listSessions: (dir) => ipcRenderer.invoke('sessions:list', dir),
   sessionHistory: (dir, sessionId) => ipcRenderer.invoke('sessions:history', dir, sessionId),
   onThreadEvent: (listener) => {

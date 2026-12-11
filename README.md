@@ -27,7 +27,7 @@ npm run check      # lint, typecheck, logic tests, then window tests
 npm run test:app   # only the window tests: Playwright drives the real window on a fake thread backend
 ```
 
-To click around the fake yourself: `AMORIDE_BACKEND=fake npm run dev`, then send `scenario: subagents`, `scenario: approval`, `scenario: long`, `scenario: slow subagent` or `scenario: failure`.
+To click around the fake yourself: `AMORIDE_BACKEND=fake npm run dev`, then send `scenario: subagents`, `scenario: approval`, `scenario: question`, `scenario: plan`, `scenario: long`, `scenario: slow subagent` or `scenario: failure`.
 
 ## Smoke check
 
@@ -67,6 +67,12 @@ A fourth check closes the app in the middle of a turn, restarts it, and resumes 
 
 ```bash
 node scripts/ui-check-restart.mjs /some/empty/folder /folder/for/screenshots
+```
+
+A fifth check covers a question from Claude and a plan proposed in plan mode (about four Claude calls):
+
+```bash
+node scripts/ui-check-parity.mjs /some/empty/folder /folder/for/screenshots
 ```
 
 ## What the app keeps

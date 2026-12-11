@@ -2,7 +2,12 @@
 // files, so the main process does not trust it to have checked anything.
 
 import { isAbsolute } from 'node:path'
-import type { ImageAttachment, PermissionModeName, StartThreadOptions } from '../shared/types'
+import type {
+  ApprovalDecision,
+  ImageAttachment,
+  PermissionModeName,
+  StartThreadOptions
+} from '../shared/types'
 
 const MODES: readonly string[] = [
   'default',
@@ -59,4 +64,37 @@ export function checkImages(images: unknown): ImageAttachment[] {
     if (image.base64.length > MAX_IMAGE_BASE64) throw new Error('An image is larger than 5 MB.')
   }
   return images as ImageAttachment[]
+}
+
+/** Claude asks at most four questions at once. */
+const MAX_ANSWERS = 4
+const MAX_ANSWER_LENGTH = 4000
+
+/** Throws a message fit to show to the user when an answer to an approval cannot be used. */
+export function checkDecision(decision: unknown): ApprovalDecision {
+  const given = (decision ?? {}) as Record<string, unknown>
+  if (typeof given.allow !== 'boolean') throw new Error('This answer could not be read.')
+  if (!given.allow) {
+    if (given.message === undefined) return { allow: false }
+    if (typeof given.message !== 'string') throw new Error('This answer could not be read.')
+    return { allow: false, message: given.message.slice(0, MAX_ANSWER_LENGTH) }
+  }
+  if (given.mode !== undefined && (typeof given.mode !== 'string' || !MODES.includes(given.mode))) {
+    throw new Error('This permission mode is not known.')
+  }
+  const mode = given.mode as PermissionModeName | undefined
+  if (given.answers === undefined) return mode ? { allow: true, mode } : { allow: true }
+  if (typeof given.answers !== 'object' || given.answers === null || Array.isArray(given.answers)) {
+    throw new Error('These answers could not be read.')
+  }
+  const entries = Object.entries(given.answers)
+  if (entries.length > MAX_ANSWERS) throw new Error('There are more answers than questions.')
+  const answers: Record<string, string> = {}
+  for (const [question, answer] of entries) {
+    if (typeof answer !== 'string' || !answer.trim()) {
+      throw new Error('An answer is empty or could not be read.')
+    }
+    answers[question] = answer.slice(0, MAX_ANSWER_LENGTH)
+  }
+  return mode ? { allow: true, answers, mode } : { allow: true, answers }
 }

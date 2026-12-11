@@ -97,6 +97,7 @@ export function advance(status: ThreadStatus, event: BackendEvent): ThreadStatus
     case 'reopened':
       return status.interrupted ? { ...status, interrupted: false } : status
     case 'commands':
+    case 'mode':
     case 'raw':
       return status
   }
