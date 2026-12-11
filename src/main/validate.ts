@@ -5,6 +5,7 @@ import { isAbsolute } from 'node:path'
 import type {
   ApprovalDecision,
   ImageAttachment,
+  NewThreadRequest,
   PermissionModeName,
   StartThreadOptions
 } from '../shared/types'
@@ -121,4 +122,21 @@ export function checkTaskId(value: unknown): string | null {
   const id = checkText(value).trim()
   if (!id || id.length > 200) throw new Error('This task could not be read.')
   return id
+}
+
+/** A workspace id the window gives, which must be one of the workspaces that exist. */
+export function checkWorkspace(value: unknown, known: readonly string[]): string {
+  if (typeof value !== 'string' || !known.includes(value)) {
+    throw new Error('This workspace does not exist.')
+  }
+  return value
+}
+
+/** Throws a message fit to show to the user when a thread cannot be started as asked. */
+export function checkNewThread(request: unknown, workspaces: readonly string[]): NewThreadRequest {
+  const workspaceId = checkWorkspace(
+    (request as { workspaceId?: unknown } | null)?.workspaceId,
+    workspaces
+  )
+  return { ...checkStartOptions(request), workspaceId }
 }

@@ -40,7 +40,7 @@ function run(store: Store): {
   }
 }
 
-const demo = { cwd: '/work/demo', title: 'Demo' }
+const demo = { workspaceId: 'main', cwd: '/work/demo', title: 'Demo' }
 
 describe('a thread that is created', () => {
   it('is listed, awake and idle, in the main workspace', async () => {
@@ -48,7 +48,15 @@ describe('a thread that is created', () => {
     const { service } = run(store)
     const id = await service.create(demo)
     expect(service.list()).toEqual([
-      { id, title: 'Demo', cwd: '/work/demo', state: 'idle', awake: true, taskId: null }
+      {
+        id,
+        workspaceId: 'main',
+        title: 'Demo',
+        cwd: '/work/demo',
+        state: 'idle',
+        awake: true,
+        taskId: null
+      }
     ])
     expect(store.thread(id)).toMatchObject({ workspaceId: 'main', sessionId: null })
   })
@@ -90,7 +98,15 @@ describe('after a restart (T6)', () => {
   it('lists a thread that was idle as idle and asleep', async () => {
     const { id, second } = await restartIn('hello', 'idle')
     expect(second.service.list()).toEqual([
-      { id, title: 'Demo', cwd: '/work/demo', state: 'idle', awake: false, taskId: null }
+      {
+        id,
+        workspaceId: 'main',
+        title: 'Demo',
+        cwd: '/work/demo',
+        state: 'idle',
+        awake: false,
+        taskId: null
+      }
     ])
   })
 
@@ -168,6 +184,29 @@ describe('after a restart (T6)', () => {
   it('refuses to use a thread that was not opened yet', async () => {
     const { id, second } = await restartIn('hello', 'idle')
     expect(() => second.service.send(id, 'hello', [])).toThrow('Open this thread before using it.')
+  })
+})
+
+describe('workspaces', () => {
+  it('keep each thread in the workspace it was created in, across a restart', async () => {
+    const store = new Store(':memory:')
+    const first = run(store)
+    const work = await first.service.create(demo)
+    const personal = await first.service.create({ ...demo, workspaceId: 'personal', title: 'Mine' })
+    first.service.closeAll()
+
+    const second = run(store)
+    expect(second.service.list().map((thread) => [thread.id, thread.workspaceId])).toEqual([
+      [work, 'main'],
+      [personal, 'personal']
+    ])
+  })
+
+  it('refuse a thread for a workspace that does not exist, and leave nothing behind', async () => {
+    const store = new Store(':memory:')
+    const { service } = run(store)
+    await expect(service.create({ ...demo, workspaceId: 'nowhere' })).rejects.toThrow()
+    expect(service.list()).toEqual([])
   })
 })
 

@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { TaskBoard } from '../shared/types'
-import { MAIN_WORKSPACE, Store } from './store'
+import { PERSONAL, Store, WORK } from './store'
 import { TaskService } from './task-service'
 
 const fixtures = resolve(
@@ -30,7 +30,10 @@ function tasksCopy(): string {
   return tasks
 }
 
-function setup(store = new Store(':memory:')): {
+function setup(
+  store = new Store(':memory:'),
+  workspaceId = WORK.id
+): {
   store: Store
   service: TaskService
   told: TaskBoard[]
@@ -39,7 +42,7 @@ function setup(store = new Store(':memory:')): {
   const told: TaskBoard[] = []
   const service = new TaskService({
     store,
-    workspaceId: MAIN_WORKSPACE.id,
+    workspaceId,
     onChange: (board) => told.push(board),
     quietMs: 20
   })
@@ -81,6 +84,21 @@ describe('the tasks folder of a workspace', () => {
     ])
     // A second service on the same store, as after a restart, reads the same folder.
     expect((await setup(store).service.board()).tasks).toHaveLength(5)
+  })
+
+  it('is separate for each workspace', async () => {
+    const dir = tasksCopy()
+    const store = new Store(':memory:')
+    const work = setup(store, WORK.id)
+    const personal = setup(store, PERSONAL.id)
+    await work.service.setDir(dir)
+
+    expect((await work.service.board()).tasks).toHaveLength(5)
+    expect(await personal.service.board()).toEqual({ dir: null, tasks: [] })
+    // A change in the folder of one workspace says nothing to the other.
+    writeFileSync(join(dir, 'DEMO-104-spec-only', 'spec.md'), '# Changed\n')
+    await work.until('the change', () => work.told.length > 1)
+    expect(personal.told).toEqual([])
   })
 
   it('must be a full path', async () => {

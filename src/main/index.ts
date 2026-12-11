@@ -7,16 +7,17 @@ import type { PermissionModeName, SmokeReport, SmokeRun } from '../shared/types'
 import { FakeBackend } from './backend/fake'
 import { SdkBackend } from './backend/sdk'
 import type { ThreadEventSink } from './backend/types'
-import { MAIN_WORKSPACE, Store } from './store'
+import { Store } from './store'
 import { TaskService } from './task-service'
 import { ThreadService } from './thread-service'
 import {
   checkDecision,
   checkFolder,
   checkImages,
-  checkStartOptions,
+  checkNewThread,
   checkTaskId,
-  checkText
+  checkText,
+  checkWorkspace
 } from './validate'
 
 let mainWindow: BrowserWindow | undefined
@@ -75,16 +76,30 @@ const threads = new ThreadService({
   idleHoldMs: 300
 })
 
-const tasks = new TaskService({
-  store,
-  workspaceId: MAIN_WORKSPACE.id,
-  onChange: (board) => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('tasks:changed', board)
-  }
-})
+const workspaceIds = store.workspaces().map((workspace) => workspace.id)
+
+/** One board per workspace, each watching its own tasks folder. */
+const boards = new Map(
+  workspaceIds.map((workspaceId) => [
+    workspaceId,
+    new TaskService({
+      store,
+      workspaceId,
+      onChange: (board) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('tasks:changed', { workspaceId, board })
+        }
+      }
+    })
+  ])
+)
+
+function boardOf(workspaceId: unknown): TaskService {
+  return boards.get(checkWorkspace(workspaceId, workspaceIds))!
+}
 
 function shutDown(): void {
-  tasks.close()
+  for (const board of boards.values()) board.close()
   threads.closeAll()
   store.close()
 }
@@ -113,8 +128,17 @@ function registerIpc(): void {
     const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] })
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
+  handle('workspaces:list', () => ({
+    workspaces: store.workspaces(),
+    activeId: store.activeWorkspace()
+  }))
+  handle('workspaces:setActive', (workspaceId: unknown) =>
+    store.setActiveWorkspace(checkWorkspace(workspaceId, workspaceIds))
+  )
   handle('thread:list', () => threads.list())
-  handle('thread:start', (options: unknown) => threads.create(checkStartOptions(options)))
+  handle('thread:start', (request: unknown) =>
+    threads.create(checkNewThread(request, workspaceIds))
+  )
   handle('thread:open', (threadId: string) => threads.open(threadId))
   handle('thread:close', (threadId: string) => threads.close(threadId))
   handle('thread:send', (threadId: string, text: string, images?: unknown) =>
@@ -133,10 +157,12 @@ function registerIpc(): void {
   handle('thread:link', (threadId: string, taskId: unknown) =>
     threads.link(threadId, checkTaskId(taskId))
   )
-  handle('tasks:get', () => tasks.board())
-  handle('tasks:setDir', (dir: unknown) => tasks.setDir(checkFolder(dir)))
-  handle('tasks:read', (folder: unknown, file: unknown) =>
-    tasks.readFile(checkText(folder), checkText(file))
+  handle('tasks:get', (workspaceId: unknown) => boardOf(workspaceId).board())
+  handle('tasks:setDir', (workspaceId: unknown, dir: unknown) =>
+    boardOf(workspaceId).setDir(checkFolder(dir))
+  )
+  handle('tasks:read', (workspaceId: unknown, folder: unknown, file: unknown) =>
+    boardOf(workspaceId).readFile(checkText(folder), checkText(file))
   )
   handle('sessions:list', (dir: string) => threads.listSessions(dir))
   handle('sessions:history', (dir: string, sessionId: string) => threads.history(dir, sessionId))

@@ -45,6 +45,7 @@ A shell started by VS Code sets `ELECTRON_RUN_AS_NODE`, which breaks Electron. T
 - `src/preload/` is the bridge.
 - `src/renderer/src/` is the UI. `model.ts` holds what the window knows about a thread and how events change it: pure functions, tested in `model.test.ts`. `Approvals.tsx` holds the cards for what a thread waits on me for: a tool call, a question, a plan. `TaskBoard.tsx` is the task board, with its ordering rules in `tasks-model.ts`.
 - `src/shared/types.ts` holds the plain-data types that cross between them.
+- Every thread and every task board belongs to one workspace. The store is the only place that knows the workspaces; a change to its tables is a new entry at the end of `MIGRATIONS` in `store.ts`, never an edit of an old one.
 - `tests/app/` holds the window tests on the fake backend.
 - `tests/fixtures/` holds made-up task folders. Nothing there comes from real work, and some files are broken on purpose.
 - `scripts/` holds checks against real Claude, and SDK probes.

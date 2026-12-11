@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { MAIN_WORKSPACE, Store } from './store'
+import { PERSONAL, Store, WORK } from './store'
 
 const folders: string[] = []
 /** A store file in a folder of its own, removed after the test. */
@@ -22,12 +22,12 @@ function memoryStore(): Store {
   return new Store(':memory:', () => tick++)
 }
 
-const demo = { id: 't1', workspaceId: MAIN_WORKSPACE.id, title: 'Demo', cwd: '/work/demo' }
+const demo = { id: 't1', workspaceId: WORK.id, title: 'Demo', cwd: '/work/demo' }
 
 describe('a new store', () => {
-  it('has one workspace and no thread', () => {
+  it('has two workspaces, work and personal, and no thread', () => {
     const store = memoryStore()
-    expect(store.workspaces()).toEqual([MAIN_WORKSPACE])
+    expect(store.workspaces()).toEqual([WORK, PERSONAL])
     expect(store.threads()).toEqual([])
   })
 })
@@ -104,7 +104,7 @@ describe('a store file', () => {
     expect(second.threads()).toMatchObject([
       { id: 't1', title: 'Demo', cwd: '/work/demo', sessionId: 'session-9', lastState: 'running' }
     ])
-    expect(second.workspaces()).toEqual([MAIN_WORKSPACE])
+    expect(second.workspaces()).toEqual([WORK, PERSONAL])
     second.close()
   })
 
@@ -132,14 +132,14 @@ describe('a store file', () => {
   it('remembers the folder a workspace reads its tasks from', () => {
     const path = storeFile()
     const first = new Store(path)
-    expect(first.tasksDir(MAIN_WORKSPACE.id)).toBeNull()
-    first.setTasksDir(MAIN_WORKSPACE.id, '/work/notes/tasks')
+    expect(first.tasksDir(WORK.id)).toBeNull()
+    first.setTasksDir(WORK.id, '/work/notes/tasks')
     first.close()
 
     const second = new Store(path)
-    expect(second.tasksDir(MAIN_WORKSPACE.id)).toBe('/work/notes/tasks')
-    second.setTasksDir(MAIN_WORKSPACE.id, null)
-    expect(second.tasksDir(MAIN_WORKSPACE.id)).toBeNull()
+    expect(second.tasksDir(WORK.id)).toBe('/work/notes/tasks')
+    second.setTasksDir(WORK.id, null)
+    expect(second.tasksDir(WORK.id)).toBeNull()
     second.close()
   })
 
@@ -161,10 +161,35 @@ describe('a store file', () => {
     old.close()
 
     const store = new Store(path)
-    expect(store.threads()).toMatchObject([{ id: 't1', title: 'Old thread', sessionId: 's1' }])
-    store.setTasksDir(MAIN_WORKSPACE.id, '/work/notes/tasks')
-    expect(store.tasksDir(MAIN_WORKSPACE.id)).toBe('/work/notes/tasks')
+    // The thread made when there was one workspace is in Work, and Personal now exists.
+    expect(store.threads()).toMatchObject([
+      { id: 't1', title: 'Old thread', sessionId: 's1', workspaceId: WORK.id }
+    ])
+    expect(store.workspaces()).toEqual([WORK, PERSONAL])
+    store.setTasksDir(WORK.id, '/work/notes/tasks')
+    expect(store.tasksDir(WORK.id)).toBe('/work/notes/tasks')
     store.close()
+  })
+
+  it('remembers which workspace was in front, and starts with the first', () => {
+    const path = storeFile()
+    const first = new Store(path)
+    expect(first.activeWorkspace()).toBe(WORK.id)
+    first.setActiveWorkspace(PERSONAL.id)
+    first.setActiveWorkspace(PERSONAL.id)
+    first.close()
+
+    const second = new Store(path)
+    expect(second.activeWorkspace()).toBe(PERSONAL.id)
+    second.close()
+  })
+
+  it('keeps a tasks folder for each workspace', () => {
+    const store = memoryStore()
+    store.setTasksDir(WORK.id, '/work/notes/tasks')
+    store.setTasksDir(PERSONAL.id, '/home/me/projects')
+    expect(store.tasksDir(WORK.id)).toBe('/work/notes/tasks')
+    expect(store.tasksDir(PERSONAL.id)).toBe('/home/me/projects')
   })
 
   it('refuses a file written by a newer app instead of guessing', () => {

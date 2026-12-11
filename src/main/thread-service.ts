@@ -9,18 +9,18 @@ import { randomUUID } from 'node:crypto'
 import type {
   ApprovalDecision,
   ImageAttachment,
+  NewThreadRequest,
   OpenedThread,
   PermissionModeName,
   SessionHistory,
   SessionSummary,
-  StartThreadOptions,
   ThreadEvent,
   ThreadState,
   ThreadSummary
 } from '../shared/types'
 import { StateTracker } from './backend/state'
 import type { BackendEventSink, ThreadBackend, ThreadEventSink } from './backend/types'
-import { MAIN_WORKSPACE, type Store } from './store'
+import type { Store } from './store'
 
 /** States that mean the thread was in the middle of something. */
 const BUSY: readonly ThreadState[] = ['running', 'waiting', 'background', 'interrupted']
@@ -69,6 +69,7 @@ export class ThreadService {
   list(): ThreadSummary[] {
     return this.store.threads().map((thread) => ({
       id: thread.id,
+      workspaceId: thread.workspaceId,
       title: thread.title,
       cwd: thread.cwd,
       state: this.tracker.stateOf(thread.id),
@@ -77,11 +78,13 @@ export class ThreadService {
     }))
   }
 
-  async create(options: StartThreadOptions): Promise<string> {
+  /** Starts a thread in a workspace. It stays in that workspace for good. */
+  async create(request: NewThreadRequest): Promise<string> {
+    const { workspaceId, ...options } = request
     const id = randomUUID()
     this.store.addThread({
       id,
-      workspaceId: MAIN_WORKSPACE.id,
+      workspaceId,
       title: options.title,
       cwd: options.cwd,
       sessionId: options.resume

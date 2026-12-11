@@ -6,12 +6,7 @@
 // points to it by session id.
 
 import { DatabaseSync } from 'node:sqlite'
-import type { ThreadState } from '../shared/types'
-
-export interface Workspace {
-  id: string
-  name: string
-}
+import type { ThreadState, Workspace } from '../shared/types'
 
 export interface StoredThread {
   id: string
@@ -29,8 +24,12 @@ export interface StoredThread {
   updatedAt: number
 }
 
-/** The workspace every thread goes to until there is a way to choose one. */
-export const MAIN_WORKSPACE: Workspace = { id: 'main', name: 'Main' }
+/**
+ * The two workspaces a new store has. The first keeps the id "main" it had when
+ * it was the only one, so that threads made before the second existed stay in it.
+ */
+export const WORK: Workspace = { id: 'main', name: 'Work' }
+export const PERSONAL: Workspace = { id: 'personal', name: 'Personal' }
 
 /**
  * Each entry brings the file from one version to the next. Entries are only
@@ -54,9 +53,16 @@ const MIGRATIONS: string[] = [
      created_at INTEGER NOT NULL,
      updated_at INTEGER NOT NULL
    ) STRICT;
-   INSERT INTO workspaces (id, name, position) VALUES ('${MAIN_WORKSPACE.id}', '${MAIN_WORKSPACE.name}', 0);`,
+   INSERT INTO workspaces (id, name, position) VALUES ('main', 'Main', 0);`,
   // The folder a workspace reads its tasks from.
-  `ALTER TABLE workspaces ADD COLUMN tasks_dir TEXT;`
+  `ALTER TABLE workspaces ADD COLUMN tasks_dir TEXT;`,
+  // Two workspaces, work and personal, and a place for small things to remember.
+  `UPDATE workspaces SET name = 'Work' WHERE id = 'main' AND name = 'Main';
+   INSERT INTO workspaces (id, name, position) VALUES ('personal', 'Personal', 1);
+   CREATE TABLE settings (
+     key TEXT PRIMARY KEY,
+     value TEXT NOT NULL
+   ) STRICT;`
 ]
 
 interface ThreadRow {
@@ -123,6 +129,24 @@ export class Store {
     return this.db
       .prepare('SELECT id, name FROM workspaces ORDER BY position, name')
       .all() as unknown as Workspace[]
+  }
+
+  /** The workspace that was in front last, or the first one when that is not known. */
+  activeWorkspace(): string {
+    const row = this.db
+      .prepare("SELECT value FROM settings WHERE key = 'active_workspace'")
+      .get() as { value: string } | undefined
+    const all = this.workspaces()
+    return all.find((workspace) => workspace.id === row?.value)?.id ?? all[0].id
+  }
+
+  setActiveWorkspace(workspaceId: string): void {
+    this.db
+      .prepare(
+        `INSERT INTO settings (key, value) VALUES ('active_workspace', ?)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value`
+      )
+      .run(workspaceId)
   }
 
   /** The folder a workspace reads its tasks from, or null when none was chosen. */

@@ -71,6 +71,8 @@ export interface Approval {
 
 export interface ThreadView {
   id: string
+  /** The workspace the thread belongs to. */
+  workspaceId: string
   cwd: string
   title: string
   state: ThreadState
@@ -96,7 +98,7 @@ export interface ThreadView {
 }
 
 export type Action =
-  | { type: 'created'; id: string; cwd: string; title: string }
+  | { type: 'created'; id: string; workspaceId: string; cwd: string; title: string }
   /** The threads the app remembers, as listed when the window starts. */
   | { type: 'listed'; threads: ThreadSummary[] }
   /** A thread kept from an earlier run was opened and never had a turn. */
@@ -312,6 +314,13 @@ function withMode(thread: ThreadView, mode: string): ThreadView {
   return { ...thread, mode, modeBeforePlan: entersPlan ? thread.mode : thread.modeBeforePlan }
 }
 
+/** How many threads of a workspace wait for me. Shown on a workspace that is not in front. */
+export function waitingIn(threads: ThreadView[], workspaceId: string): number {
+  return threads.filter(
+    (thread) => thread.workspaceId === workspaceId && thread.state === 'waiting'
+  ).length
+}
+
 export function runningTasks(thread: ThreadView): TaskView[] {
   return thread.tasks.filter((task) => task.status === 'running')
 }
@@ -452,6 +461,7 @@ function applyEvent(thread: ThreadView, event: ThreadEvent, at: number): ThreadV
 
 function emptyThread(
   id: string,
+  workspaceId: string,
   cwd: string,
   title: string,
   state: ThreadState,
@@ -460,6 +470,7 @@ function emptyThread(
 ): ThreadView {
   return {
     id,
+    workspaceId,
     cwd,
     title,
     state,
@@ -485,14 +496,25 @@ function update(
 export function reducer(threads: ThreadView[], action: Action): ThreadView[] {
   switch (action.type) {
     case 'created':
-      return [...threads, emptyThread(action.id, action.cwd, action.title, 'idle', true, null)]
+      return [
+        ...threads,
+        emptyThread(action.id, action.workspaceId, action.cwd, action.title, 'idle', true, null)
+      ]
     case 'listed': {
       // A thread already in the window keeps what it shows.
       const known = new Set(threads.map((thread) => thread.id))
       const added = action.threads
         .filter((summary) => !known.has(summary.id))
         .map((summary) =>
-          emptyThread(summary.id, summary.cwd, summary.title, summary.state, false, summary.taskId)
+          emptyThread(
+            summary.id,
+            summary.workspaceId,
+            summary.cwd,
+            summary.title,
+            summary.state,
+            false,
+            summary.taskId
+          )
         )
       return [...threads, ...added]
     }

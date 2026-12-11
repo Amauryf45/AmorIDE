@@ -5,9 +5,11 @@ import {
   checkDecision,
   checkFolder,
   checkImages,
+  checkNewThread,
   checkStartOptions,
   checkTaskId,
-  checkText
+  checkText,
+  checkWorkspace
 } from './validate'
 
 const png = { mediaType: 'image/png', base64: 'AAAA' }
@@ -147,5 +149,34 @@ describe('what the window names things by', () => {
     expect(checkText('plan.md')).toBe('plan.md')
     expect(() => checkText('')).toThrow('could not be read')
     expect(() => checkText('x'.repeat(5000))).toThrow('could not be read')
+  })
+})
+
+describe('workspaces named by the window', () => {
+  const known = ['main', 'personal']
+
+  it('must be ones that exist', () => {
+    expect(checkWorkspace('personal', known)).toBe('personal')
+    expect(() => checkWorkspace('other', known)).toThrow('This workspace does not exist.')
+    expect(() => checkWorkspace(undefined, known)).toThrow('This workspace does not exist.')
+  })
+
+  it('come with a new thread, checked like the rest of it', () => {
+    expect(
+      checkNewThread({ workspaceId: 'personal', cwd: '/work/demo', title: 'Demo', extra: 1 }, known)
+    ).toEqual({
+      workspaceId: 'personal',
+      cwd: '/work/demo',
+      title: 'Demo',
+      resume: undefined,
+      permissionMode: undefined
+    })
+    expect(() => checkNewThread({ cwd: '/work/demo', title: 'Demo' }, known)).toThrow(
+      'This workspace does not exist.'
+    )
+    expect(() =>
+      checkNewThread({ workspaceId: 'main', cwd: 'demo', title: 'Demo' }, known)
+    ).toThrow('Choose a folder')
+    expect(() => checkNewThread(null, known)).toThrow('This workspace does not exist.')
   })
 })

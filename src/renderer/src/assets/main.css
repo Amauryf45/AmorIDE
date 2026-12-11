@@ -404,6 +404,41 @@ details[open] > summary::before {
   }
 }
 
+/* Workspaces: two halves of one control. The one in front is filled. */
+.workspaces {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 2px;
+  padding: 2px;
+  background: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.workspaces button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  font-size: 13.5px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--quiet);
+}
+
+.workspaces button[aria-selected='true'] {
+  background: var(--raised);
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.workspaces .state {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 /* The way to the task board, above the threads. */
 .rail-nav {
   display: flex;

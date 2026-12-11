@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState } from 'react'
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import type {
   ImageAttachment,
   ImageMediaType,
@@ -7,7 +7,8 @@ import type {
   SlashCommandInfo,
   SmokeReport,
   TaskBoard as Board,
-  ThreadEventEnvelope
+  ThreadEventEnvelope,
+  Workspace
 } from '../../shared/types'
 import {
   MODES,
@@ -17,6 +18,7 @@ import {
   modeAfterPlan,
   reducer,
   runningTasks,
+  waitingIn,
   slashOptionId,
   slashQuery,
   toolSummary,
@@ -35,9 +37,13 @@ const MAX_IMAGES = 5
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 const SLASH_MENU_ID = 'slash-menu'
 
-// Outside the component so that it is the same function at every render.
-const readTaskFile = (folder: string, file: string): Promise<string> =>
-  window.api.readTaskFile(folder, file)
+/** What is in front in a workspace: the selected thread, and whether it or the board shows. */
+interface Front {
+  activeId?: string
+  view: 'board' | 'thread'
+}
+const NO_FRONT: Front = { view: 'board' }
+const NO_BOARD: Board = { dir: null, tasks: [] }
 
 /** The message of an error, without the wrapping Electron adds to errors from the main process. */
 function reasonOf(error: unknown): string {
@@ -121,11 +127,15 @@ function UserTurn({ item }: { item: Extract<Item, { kind: 'user' }> }): React.JS
 let smokeRegistered = false
 
 function App(): React.JSX.Element {
-  const [threads, dispatch] = useReducer(reducer, [])
-  const [activeId, setActiveId] = useState<string>()
-  // What the main area shows: the task board, or the selected thread.
-  const [view, setView] = useState<'board' | 'thread'>('board')
-  const [board, setBoard] = useState<Board>({ dir: null, tasks: [] })
+  const [allThreads, dispatch] = useReducer(reducer, [])
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([])
+  // The workspace in front. Everything below it shows only what belongs to it.
+  const [workspaceId, setWorkspaceId] = useState('')
+  const [fronts, setFronts] = useState<Record<string, Front>>({})
+  const [boards, setBoards] = useState<Record<string, Board>>({})
+  const threads = allThreads.filter((t) => t.workspaceId === workspaceId)
+  const { activeId, view } = fronts[workspaceId] ?? NO_FRONT
+  const board = boards[workspaceId] ?? NO_BOARD
   const [folder, setFolder] = useState('')
   const [home, setHome] = useState('')
   const [sessions, setSessions] = useState<SessionSummary[]>([])
@@ -152,13 +162,23 @@ function App(): React.JSX.Element {
 
   const active = threads.find((t) => t.id === activeId)
   const showBoard = view === 'board' || !active
+  const setFront = (inWorkspace: string, front: Front): void =>
+    setFronts((current) => ({ ...current, [inWorkspace]: front }))
   const showThread = (id: string): void => {
     stickToBottom.current = true
-    setActiveId(id)
-    setView('thread')
+    setFront(workspaceId, { activeId: id, view: 'thread' })
   }
+  const switchWorkspace = (id: string): void => {
+    stickToBottom.current = true
+    setWorkspaceId(id)
+    void window.api.setActiveWorkspace(id)
+  }
+  const readTaskFile = useCallback(
+    (folder: string, file: string) => window.api.readTaskFile(workspaceId, folder, file),
+    [workspaceId]
+  )
   const busy = active?.state === 'running' || active?.state === 'waiting'
-  const anyTaskRunning = threads.some((t) => runningTasks(t).length > 0)
+  const anyTaskRunning = allThreads.some((t) => runningTasks(t).length > 0)
 
   const slash = active ? slashQuery(draft) : undefined
   const commandsLoading = slash !== undefined && active?.commands === undefined
@@ -174,10 +194,21 @@ function App(): React.JSX.Element {
     })
   }, [])
 
-  // The task board: read once, then followed as the files change on disk.
+  // The workspaces, and the task board of each: read once, then followed as
+  // the files change on disk, also for the workspace that is not in front.
   useEffect(() => {
-    void window.api.getTaskBoard().then(setBoard)
-    return window.api.onTaskBoard(setBoard)
+    void window.api.listWorkspaces().then((list) => {
+      setWorkspaces(list.workspaces)
+      setWorkspaceId(list.activeId)
+      for (const workspace of list.workspaces) {
+        void window.api
+          .getTaskBoard(workspace.id)
+          .then((read) => setBoards((current) => ({ ...current, [workspace.id]: read })))
+      }
+    })
+    return window.api.onTaskBoard((change) =>
+      setBoards((current) => ({ ...current, [change.workspaceId]: change.board }))
+    )
   }, [])
 
   // The threads the app remembers from earlier runs come back in the list.
@@ -230,10 +261,22 @@ function App(): React.JSX.Element {
     window.api.onSmokeRun(async (run) => {
       smoke.current = { deltas: 0, text: '', rawTypes: {} }
       try {
-        const id = await window.api.startThread({ cwd: run.cwd, title: 'Smoke test' })
+        const { activeId: inWorkspace } = await window.api.listWorkspaces()
+        const id = await window.api.startThread({
+          workspaceId: inWorkspace,
+          cwd: run.cwd,
+          title: 'Smoke test'
+        })
         smoke.current.threadId = id
-        dispatch({ type: 'created', id, cwd: run.cwd, title: 'Smoke test' })
-        showThread(id)
+        dispatch({
+          type: 'created',
+          id,
+          workspaceId: inWorkspace,
+          cwd: run.cwd,
+          title: 'Smoke test'
+        })
+        setWorkspaceId(inWorkspace)
+        setFront(inWorkspace, { activeId: id, view: 'thread' })
         dispatch({ type: 'userMessage', id, text: run.prompt, images: [] })
         await window.api.send(id, run.prompt)
       } catch (error) {
@@ -263,17 +306,17 @@ function App(): React.JSX.Element {
 
   const startThread = async (resume?: SessionSummary): Promise<void> => {
     const cwd = folder.trim()
-    if (!cwd) return
+    if (!cwd || !workspaceId) return
     const title = resume ? resume.title : `New thread in ${folderName(cwd)}`
     setStartNote(undefined)
     let id: string
     try {
-      id = await window.api.startThread({ cwd, title, resume: resume?.sessionId })
+      id = await window.api.startThread({ workspaceId, cwd, title, resume: resume?.sessionId })
     } catch (error) {
       setStartNote(`The thread was not started: ${reasonOf(error)}`)
       return
     }
-    dispatch({ type: 'created', id, cwd, title })
+    dispatch({ type: 'created', id, workspaceId, cwd, title })
     showThread(id)
     if (!resume) return
     try {
@@ -345,13 +388,14 @@ function App(): React.JSX.Element {
       })
       return
     }
-    setActiveId(undefined)
+    setFront(workspaceId, NO_FRONT)
     dispatch({ type: 'removed', id })
   }
 
   const setTasksDir = async (dir: string): Promise<void> => {
     try {
-      setBoard(await window.api.setTasksDir(dir))
+      const read = await window.api.setTasksDir(workspaceId, dir)
+      setBoards((current) => ({ ...current, [workspaceId]: read }))
     } catch (error) {
       throw new Error(reasonOf(error), { cause: error })
     }
@@ -518,11 +562,40 @@ function App(): React.JSX.Element {
       <aside className="rail">
         <div className="brand">AmorIDE</div>
 
+        <div className="workspaces" role="tablist" aria-label="Workspaces">
+          {workspaces.map((workspace) => {
+            const waiting = workspace.id === workspaceId ? 0 : waitingIn(allThreads, workspace.id)
+            return (
+              <button
+                key={workspace.id}
+                type="button"
+                role="tab"
+                aria-selected={workspace.id === workspaceId}
+                onClick={() => switchWorkspace(workspace.id)}
+                data-testid="workspace"
+                data-workspace={workspace.id}
+              >
+                {workspace.name}
+                {waiting > 0 && (
+                  <span
+                    className="state"
+                    data-state="waiting"
+                    title={`${waiting} ${waiting === 1 ? 'thread needs' : 'threads need'} you there`}
+                    data-testid="workspace-waiting"
+                  >
+                    {waiting}
+                  </span>
+                )}
+              </button>
+            )
+          })}
+        </div>
+
         <button
           type="button"
           className="rail-nav"
           aria-current={showBoard ? 'true' : undefined}
-          onClick={() => setView('board')}
+          onClick={() => setFront(workspaceId, { activeId, view: 'board' })}
           data-testid="show-board"
         >
           Tasks
@@ -609,6 +682,7 @@ function App(): React.JSX.Element {
       <main className="pane">
         {showBoard && (
           <TaskBoard
+            key={workspaceId}
             board={board}
             threads={threads}
             home={home}

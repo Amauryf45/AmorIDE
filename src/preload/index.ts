@@ -1,14 +1,16 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { IpcRendererEvent } from 'electron'
-import type { AmorApi, SmokeRun, TaskBoard, ThreadEventEnvelope } from '../shared/types'
+import type { AmorApi, SmokeRun, TaskBoardChange, ThreadEventEnvelope } from '../shared/types'
 
 // The bridge between the sandboxed UI and the main process.
 // The UI can call these functions and nothing else.
 const api: AmorApi = {
   homeDir: () => ipcRenderer.invoke('app:homeDir'),
   pickFolder: () => ipcRenderer.invoke('app:pickFolder'),
+  listWorkspaces: () => ipcRenderer.invoke('workspaces:list'),
+  setActiveWorkspace: (workspaceId) => ipcRenderer.invoke('workspaces:setActive', workspaceId),
   listThreads: () => ipcRenderer.invoke('thread:list'),
-  startThread: (options) => ipcRenderer.invoke('thread:start', options),
+  startThread: (request) => ipcRenderer.invoke('thread:start', request),
   openThread: (threadId) => ipcRenderer.invoke('thread:open', threadId),
   closeThread: (threadId) => ipcRenderer.invoke('thread:close', threadId),
   send: (threadId, text, images) => ipcRenderer.invoke('thread:send', threadId, text, images),
@@ -26,11 +28,12 @@ const api: AmorApi = {
     return () => ipcRenderer.removeListener('thread:event', wrapped)
   },
   linkThread: (threadId, taskId) => ipcRenderer.invoke('thread:link', threadId, taskId),
-  getTaskBoard: () => ipcRenderer.invoke('tasks:get'),
-  setTasksDir: (dir) => ipcRenderer.invoke('tasks:setDir', dir),
-  readTaskFile: (folder, file) => ipcRenderer.invoke('tasks:read', folder, file),
+  getTaskBoard: (workspaceId) => ipcRenderer.invoke('tasks:get', workspaceId),
+  setTasksDir: (workspaceId, dir) => ipcRenderer.invoke('tasks:setDir', workspaceId, dir),
+  readTaskFile: (workspaceId, folder, file) =>
+    ipcRenderer.invoke('tasks:read', workspaceId, folder, file),
   onTaskBoard: (listener) => {
-    const wrapped = (_event: IpcRendererEvent, board: TaskBoard): void => listener(board)
+    const wrapped = (_event: IpcRendererEvent, change: TaskBoardChange): void => listener(change)
     ipcRenderer.on('tasks:changed', wrapped)
     return () => ipcRenderer.removeListener('tasks:changed', wrapped)
   },

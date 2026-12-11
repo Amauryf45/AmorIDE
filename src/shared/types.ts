@@ -124,6 +124,18 @@ export type ApprovalDecision =
       message?: string
     }
 
+/** A separate space of work, with its own threads and its own tasks. */
+export interface Workspace {
+  id: string
+  name: string
+}
+
+/** The workspaces of the app, and the one that was in front last. */
+export interface WorkspaceList {
+  workspaces: Workspace[]
+  activeId: string
+}
+
 export interface StartThreadOptions {
   cwd: string
   /** The name shown in the thread list. */
@@ -132,6 +144,11 @@ export interface StartThreadOptions {
   resume?: string
   /** Left out: Claude Code picks the mode from the user's settings. */
   permissionMode?: PermissionModeName
+}
+
+/** What the window asks for when it starts a thread: the thread, and the workspace it belongs to. */
+export interface NewThreadRequest extends StartThreadOptions {
+  workspaceId: string
 }
 
 export type AssistantBlock =
@@ -180,6 +197,8 @@ export type ThreadEvent =
 /** One thread of the list, as the app knows it without its messages. */
 export interface ThreadSummary {
   id: string
+  /** The workspace the thread belongs to. It never changes. */
+  workspaceId: string
   title: string
   cwd: string
   state: ThreadState
@@ -195,6 +214,11 @@ export interface OpenedThread {
   history: SessionHistory | null
   /** Why the past messages could not be read. The thread itself is open. */
   historyError?: string
+}
+
+export interface TaskBoardChange {
+  workspaceId: string
+  board: TaskBoard
 }
 
 export interface ThreadEventEnvelope {
@@ -240,9 +264,12 @@ export interface SmokeReport {
 export interface AmorApi {
   homeDir(): Promise<string>
   pickFolder(): Promise<string | null>
-  /** Every thread the app remembers, including those from earlier runs. */
+  listWorkspaces(): Promise<WorkspaceList>
+  /** Remembers which workspace is in front, for the next start. */
+  setActiveWorkspace(workspaceId: string): Promise<void>
+  /** Every thread the app remembers, of every workspace, including those from earlier runs. */
   listThreads(): Promise<ThreadSummary[]>
-  startThread(options: StartThreadOptions): Promise<string>
+  startThread(request: NewThreadRequest): Promise<string>
   /**
    * Starts a thread kept from an earlier run and returns its past messages.
    * Sends nothing to Claude.
@@ -260,13 +287,13 @@ export interface AmorApi {
   onThreadEvent(listener: (envelope: ThreadEventEnvelope) => void): () => void
   /** Links a thread to a task by the task's id, or removes the link with null. */
   linkThread(threadId: string, taskId: string | null): Promise<void>
-  getTaskBoard(): Promise<TaskBoard>
-  /** Chooses the folder the tasks are read from, as a full path. Null for none. */
-  setTasksDir(dir: string | null): Promise<TaskBoard>
+  getTaskBoard(workspaceId: string): Promise<TaskBoard>
+  /** Chooses the folder a workspace reads its tasks from, as a full path. Null for none. */
+  setTasksDir(workspaceId: string, dir: string | null): Promise<TaskBoard>
   /** The text of a task's plan or subtask, without frontmatter. Only files of tasks on the board. */
-  readTaskFile(folder: string, file: string): Promise<string>
-  /** Called each time the tasks on disk change. */
-  onTaskBoard(listener: (board: TaskBoard) => void): () => void
+  readTaskFile(workspaceId: string, folder: string, file: string): Promise<string>
+  /** Called each time the tasks of a workspace change on disk. */
+  onTaskBoard(listener: (change: TaskBoardChange) => void): () => void
   onSmokeRun(listener: (run: SmokeRun) => void): void
   smokeReport(report: SmokeReport): void
 }

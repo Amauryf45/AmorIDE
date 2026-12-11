@@ -13,6 +13,7 @@ import {
   runningTasks,
   slashQuery,
   toolSummary,
+  waitingIn,
   type Action,
   type QuestionView,
   type ThreadView
@@ -23,7 +24,7 @@ const CWD = '/work/demo'
 /** A thread that received these events, one per millisecond from 1000. */
 function threadAfter(events: ThreadEvent[], before: Action[] = []): ThreadView {
   const actions: Action[] = [
-    { type: 'created', id: 't', cwd: CWD, title: 'Demo' },
+    { type: 'created', id: 't', workspaceId: 'main', cwd: CWD, title: 'Demo' },
     ...before,
     ...events.map((event, index): Action => ({ type: 'event', id: 't', event, at: 1000 + index }))
   ]
@@ -289,7 +290,7 @@ describe('subagents and background commands', () => {
 describe('what the user does', () => {
   it('adds a sent message with its images', () => {
     const [thread] = [
-      { type: 'created', id: 't', cwd: CWD, title: 'Demo' } as Action,
+      { type: 'created', id: 't', workspaceId: 'main', cwd: CWD, title: 'Demo' } as Action,
       { type: 'userMessage', id: 't', text: 'Look', images: ['data:image/png;base64,AA'] } as Action
     ].reduce(reducer, [])
     expect(thread.items).toEqual([
@@ -326,8 +327,8 @@ describe('what the user does', () => {
 
   it('leaves other threads alone', () => {
     const threads = [
-      { type: 'created', id: 'a', cwd: CWD, title: 'A' } as Action,
-      { type: 'created', id: 'b', cwd: CWD, title: 'B' } as Action,
+      { type: 'created', id: 'a', workspaceId: 'main', cwd: CWD, title: 'A' } as Action,
+      { type: 'created', id: 'b', workspaceId: 'main', cwd: CWD, title: 'B' } as Action,
       { type: 'event', id: 'b', event: { kind: 'state', state: 'running' }, at: 1 } as Action
     ].reduce(reducer, [])
     expect(threads.map((t) => t.state)).toEqual(['idle', 'running'])
@@ -340,6 +341,7 @@ describe('threads kept from an earlier run', () => {
     threads: [
       {
         id: 'old',
+        workspaceId: 'personal',
         title: 'Old one',
         cwd: CWD,
         state: 'interrupted',
@@ -348,6 +350,7 @@ describe('threads kept from an earlier run', () => {
       },
       {
         id: 't',
+        workspaceId: 'main',
         title: 'Demo, as the app knows it',
         cwd: CWD,
         state: 'idle',
@@ -359,7 +362,7 @@ describe('threads kept from an earlier run', () => {
 
   it('join the list without their messages, and leave a thread already shown as it is', () => {
     const threads = [
-      { type: 'created', id: 't', cwd: CWD, title: 'Demo' } as Action,
+      { type: 'created', id: 't', workspaceId: 'main', cwd: CWD, title: 'Demo' } as Action,
       { type: 'userMessage', id: 't', text: 'Hello', images: [] } as Action,
       listed
     ].reduce(reducer, [])
@@ -545,7 +548,7 @@ describe('a proposed plan', () => {
 
   it('remembers that mode too when I switch to plan mode myself', () => {
     const [thread] = [
-      { type: 'created', id: 't', cwd: CWD, title: 'Demo' } as Action,
+      { type: 'created', id: 't', workspaceId: 'main', cwd: CWD, title: 'Demo' } as Action,
       { type: 'event', id: 't', event: init, at: 1 } as Action,
       { type: 'mode', id: 't', mode: 'acceptEdits' } as Action,
       { type: 'mode', id: 't', mode: 'plan' } as Action
@@ -556,5 +559,29 @@ describe('a proposed plan', () => {
   it('changes the mode shown for the thread once approved', () => {
     const thread = threadAfter([init, { kind: 'mode', mode: 'acceptEdits' }])
     expect(thread.mode).toBe('acceptEdits')
+  })
+})
+
+describe('workspaces', () => {
+  const threads = [
+    { type: 'created', id: 'w1', workspaceId: 'main', cwd: CWD, title: 'Work one' } as Action,
+    { type: 'created', id: 'w2', workspaceId: 'main', cwd: CWD, title: 'Work two' } as Action,
+    { type: 'created', id: 'p1', workspaceId: 'personal', cwd: CWD, title: 'Mine' } as Action,
+    { type: 'event', id: 'w1', event: { kind: 'state', state: 'waiting' }, at: 1 } as Action,
+    { type: 'event', id: 'w2', event: { kind: 'state', state: 'running' }, at: 1 } as Action
+  ].reduce(reducer, [])
+
+  it('keep the workspace each thread was created in, and the one a remembered thread has', () => {
+    expect(threads.map((thread) => [thread.id, thread.workspaceId])).toEqual([
+      ['w1', 'main'],
+      ['w2', 'main'],
+      ['p1', 'personal']
+    ])
+  })
+
+  it('count the threads that wait for me, per workspace', () => {
+    expect(waitingIn(threads, 'main')).toBe(1)
+    expect(waitingIn(threads, 'personal')).toBe(0)
+    expect(waitingIn(threads, 'nowhere')).toBe(0)
   })
 })
