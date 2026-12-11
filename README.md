@@ -20,7 +20,7 @@ Threads run through the Claude Agent SDK, which starts Claude Code as a subproce
 - `src/renderer/` is the UI. It is sandboxed and has no Node access. `model.ts` holds what the window knows about each thread and how events change it; `TaskPanel.tsx` shows subagents and background commands; `SlashMenu.tsx` is the list that opens when a message starts with `/`.
 - `src/shared/` holds the types that cross between them.
 
-`Sessions.tsx` is the list of sessions started in VS Code or a terminal that are in no workspace yet.
+In `src/renderer/src/`, `App.tsx` holds what the window knows and talks to the main process. What it shows is in its own files: `ThreadList.tsx` and `NewThread.tsx` on the left; `ThreadHeader.tsx`, `Conversation.tsx` and `Composer.tsx` for a thread; `TaskBoard.tsx` for the board; `Sessions.tsx` for the sessions started in VS Code or a terminal that are in no workspace yet.
 
 ## Checks without Claude
 

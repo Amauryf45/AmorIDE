@@ -33,11 +33,13 @@ describe('a conversation', () => {
 })
 
 describe('an approval (T2)', () => {
-  it('shows the tool and its input, and continues on Allow', async () => {
+  it('shows the tool and its input in under a second, and continues on Allow', async () => {
+    const sent = Date.now()
     await w.send('scenario: approval')
     const card = w.page.getByTestId('approval')
     await card.waitFor()
-    expect(await w.state()).toBe('waiting')
+    await w.waitForState('waiting')
+    expect(Date.now() - sent).toBeLessThan(1000)
     expect(await card.innerText()).toContain('Claude wants to write hello.txt')
     expect(await card.innerText()).toContain('hello.txt')
 
@@ -330,5 +332,39 @@ describe('a plan proposed in plan mode (P2)', () => {
       )
       .waitFor()
     await w.waitForState('idle')
+  })
+})
+
+describe('the message box', () => {
+  it('keeps what is written in each thread apart, and gives it back when I come back', async () => {
+    await w.newThread()
+    await w.input.fill('half a thought for the first thread')
+    // By position: a locator is looked up again at each use, and "last" would move.
+    const rows = w.page.getByTestId('thread-row')
+    const first = rows.nth((await rows.count()) - 1)
+
+    await w.newThread()
+    expect(await w.input.inputValue()).toBe('')
+    await w.input.fill('for the second')
+    const second = rows.nth((await rows.count()) - 1)
+
+    await first.click()
+    expect(await w.input.inputValue()).toBe('half a thought for the first thread')
+    await second.click()
+    expect(await w.input.inputValue()).toBe('for the second')
+
+    // Sent from the second thread, the text of the first one stays where it was.
+    await w.input.press('Enter')
+    await w.page.getByText('You said: for the second').waitFor()
+    expect(await w.input.inputValue()).toBe('')
+    await first.click()
+    expect(await w.input.inputValue()).toBe('half a thought for the first thread')
+    expect(await w.messages()).not.toContain('for the second')
+
+    // The board in front between the two does not lose it either.
+    await w.page.getByTestId('show-board').click()
+    await second.click()
+    await first.click()
+    expect(await w.input.inputValue()).toBe('half a thought for the first thread')
   })
 })
