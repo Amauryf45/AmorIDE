@@ -61,7 +61,18 @@ export interface ThreadBackend {
   resolveApproval(threadId: string, requestId: string, decision: ApprovalDecision): void
   /** Past sessions of a folder, most recent first. */
   listSessions(dir: string): Promise<SessionSummary[]>
-  history(dir: string, sessionId: string): Promise<SessionHistory>
+  /**
+   * Sessions of every folder that were made by hand in VS Code or a terminal,
+   * most recent first. Sessions made by programs, this app included, are left out.
+   */
+  listOutsideSessions(): Promise<SessionSummary[]>
+  /** One session, or undefined when it is not found. `dir` is where to look first. */
+  sessionInfo(sessionId: string, dir?: string): Promise<SessionSummary | undefined>
+  /**
+   * One page of a session's past messages: the last ones, or with `before`
+   * the ones that come just before that position. See pageOf in history.ts.
+   */
+  history(dir: string, sessionId: string, before?: number): Promise<SessionHistory>
   /** Ends one thread. Its conversation stays wherever the backend keeps it. */
   close(threadId: string): void
   /** Ends every thread. Called when the app quits. */

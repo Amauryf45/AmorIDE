@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ThreadEvent, ThreadState } from '../shared/types'
-import { FAKE_SESSION, FakeBackend } from './backend/fake'
+import { FAKE_LONG_ITEMS, FAKE_SESSION, FakeBackend } from './backend/fake'
 import { Store } from './store'
-import { ThreadService } from './thread-service'
+import { RECENT_MS, ThreadService } from './thread-service'
 
 const open: ThreadService[] = []
 afterEach(() => {
@@ -10,7 +10,10 @@ afterEach(() => {
 })
 
 /** A service on the fake backend and the given store, and everything the window was told. */
-function run(store: Store): {
+function run(
+  store: Store,
+  now?: () => number
+): {
   service: ThreadService
   seen: [string, ThreadEvent][]
   states: (threadId: string) => ThreadState[]
@@ -20,7 +23,8 @@ function run(store: Store): {
   const service = new ThreadService({
     store,
     createBackend: (sink) => new FakeBackend(sink, { stepMs: 0 }),
-    toWindow: (threadId, event) => seen.push([threadId, event])
+    toWindow: (threadId, event) => seen.push([threadId, event]),
+    now
   })
   open.push(service)
   return {
@@ -322,5 +326,182 @@ describe('the link from a thread to a task', () => {
     expect(second.service.list()).toMatchObject([
       { id, taskId: 'DEMO-102', taskNoteFor: 'DEMO-101' }
     ])
+  })
+})
+
+describe('sessions made in VS Code or a terminal', () => {
+  const ids = (list: { sessionId: string }[]): string[] => list.map((session) => session.sessionId)
+
+  it('are listed unsorted, without the one that does not say where it worked', async () => {
+    const { service } = run(new Store(':memory:'))
+    const unsorted = await service.unsorted()
+    expect(ids(unsorted.sessions)).toEqual([
+      'fake-outside-fresh',
+      'fake-outside-login',
+      'fake-outside-trip',
+      'fake-outside-long'
+    ])
+    expect(unsorted.hidden).toBe(0)
+  })
+
+  it('become a thread of a workspace, asleep, and leave the unsorted list for good', async () => {
+    const store = new Store(':memory:')
+    const { service, seen } = run(store)
+    const thread = await service.importSession({
+      sessionId: 'fake-outside-trip',
+      workspaceId: 'personal'
+    })
+    expect(thread).toMatchObject({
+      workspaceId: 'personal',
+      title: 'Plan the trip',
+      cwd: '/home/me/notes',
+      state: 'idle',
+      awake: false,
+      taskId: null,
+      // Last active when the session was, not when it was brought in.
+      lastActivity: Date.UTC(2026, 10, 19, 9, 0, 0)
+    })
+    // Nothing was started, so nothing was sent.
+    expect(seen).toEqual([])
+    expect(ids((await service.unsorted()).sessions)).not.toContain('fake-outside-trip')
+
+    // Asked for again, it is the thread it already is, where it already is.
+    const again = await service.importSession({
+      sessionId: 'fake-outside-trip',
+      workspaceId: 'main'
+    })
+    expect(again).toMatchObject({ id: thread.id, workspaceId: 'personal' })
+    expect(service.list()).toHaveLength(1)
+
+    // Closed, it does not go back to be sorted a second time.
+    service.close(thread.id)
+    const after = await service.unsorted()
+    expect(ids(after.sessions)).not.toContain('fake-outside-trip')
+    expect(after.hidden).toBe(1)
+  })
+
+  it('open with their past messages, a long one a page at a time down to the first message', async () => {
+    const { service } = run(new Store(':memory:'))
+    const { id } = await service.importSession({
+      sessionId: 'fake-outside-long',
+      workspaceId: 'main'
+    })
+    const opened = await service.open(id)
+    expect(opened.history?.items).toHaveLength(300)
+    expect(opened.history?.omitted).toBe(FAKE_LONG_ITEMS - 300)
+    expect(service.list()).toMatchObject([{ id, awake: true, state: 'idle' }])
+
+    const middle = await service.earlierHistory(id, FAKE_LONG_ITEMS - 300)
+    expect(middle.omitted).toBe(FAKE_LONG_ITEMS - 600)
+    const first = await service.earlierHistory(id, middle.omitted)
+    expect(first.omitted).toBe(0)
+    expect(first.items[0]).toEqual({ kind: 'user', text: 'Old question 1', images: 0 })
+    expect(first.items.length + middle.items.length + (opened.history?.items.length ?? 0)).toBe(
+      FAKE_LONG_ITEMS
+    )
+  })
+
+  it('take the folder they were listed for when they do not say where they worked, and a task', async () => {
+    const { service } = run(new Store(':memory:'))
+    const thread = await service.importSession({
+      sessionId: FAKE_SESSION.sessionId,
+      workspaceId: 'main',
+      dir: '/work/demo',
+      taskId: 'DEMO-101'
+    })
+    expect(thread).toMatchObject({ cwd: '/work/demo', taskId: 'DEMO-101', awake: false })
+  })
+
+  it('are refused when they are not found, or when no folder is known for them', async () => {
+    const { service } = run(new Store(':memory:'))
+    await expect(
+      service.importSession({ sessionId: 'no-such-session', workspaceId: 'main' })
+    ).rejects.toThrow('was not found')
+    await expect(
+      service.importSession({ sessionId: 'fake-outside-nowhere', workspaceId: 'main' })
+    ).rejects.toThrow('does not say which folder')
+    expect(service.list()).toEqual([])
+  })
+
+  it('can be hidden, stay hidden across a restart, and be brought back', async () => {
+    const store = new Store(':memory:')
+    const first = run(store)
+    const hidden = await first.service.hideSessions(['fake-outside-login', 'fake-outside-long'])
+    expect(ids(hidden.sessions)).toEqual(['fake-outside-fresh', 'fake-outside-trip'])
+    expect(hidden.hidden).toBe(2)
+    first.service.closeAll()
+
+    const second = run(store)
+    expect((await second.service.unsorted()).hidden).toBe(2)
+    const back = await second.service.unhideSessions()
+    expect(back.sessions).toHaveLength(4)
+    expect(back.hidden).toBe(0)
+  })
+
+  it('have no earlier messages to ask for when the thread never had a session', async () => {
+    const { service } = run(new Store(':memory:'))
+    const id = await service.create(demo)
+    expect(() => service.earlierHistory(id, 10)).toThrow('no earlier messages')
+    expect(() => service.earlierHistory('nope', 10)).toThrow('no longer in the list')
+  })
+})
+
+describe('a session that changed a moment ago outside the app', () => {
+  const fresh = { sessionId: 'fake-outside-fresh', workspaceId: 'main' }
+
+  it('is not opened until I say so', async () => {
+    const { service, seen } = run(new Store(':memory:'))
+    const { id } = await service.importSession(fresh)
+    const held = await service.open(id)
+    expect(held.history).toBeNull()
+    expect(Date.now() - (held.changedOutside ?? 0)).toBeLessThan(RECENT_MS)
+    expect(service.list()).toMatchObject([{ id, awake: false }])
+    expect(seen).toEqual([])
+
+    const opened = await service.open(id, true)
+    expect(opened.changedOutside).toBeUndefined()
+    expect(opened.history).not.toBeNull()
+    expect(service.list()).toMatchObject([{ id, awake: true }])
+  })
+
+  it('is opened without a word once this app is the one that used it last', async () => {
+    const store = new Store(':memory:')
+    const first = run(store)
+    const { id } = await first.service.importSession(fresh)
+    await first.service.open(id, true)
+    first.service.closeAll()
+
+    // After a restart, the last change to the session is this app's own.
+    const second = run(store)
+    expect((await second.service.open(id)).changedOutside).toBeUndefined()
+
+    // The same when the thread is closed and the session is brought back as a new thread.
+    second.service.close(id)
+    const back = await second.service.importSession({ ...fresh, dir: '/work/demo' })
+    expect(back.id).not.toBe(id)
+    expect((await second.service.open(back.id)).changedOutside).toBeUndefined()
+  })
+
+  it('is opened without a word when the change is not that recent', async () => {
+    // The same session, looked at an hour later.
+    const { service } = run(new Store(':memory:'), () => Date.now() + 60 * 60_000)
+    const { id } = await service.importSession(fresh)
+    const opened = await service.open(id)
+    expect(opened.changedOutside).toBeUndefined()
+    expect(service.list()).toMatchObject([{ id, awake: true }])
+  })
+
+  it('holds back a thread of this app too, when its session went on somewhere else since', async () => {
+    // The app used the session long ago: what changed it two minutes ago was not the app.
+    let clock = Date.now() - 60 * 60_000
+    const store = new Store(':memory:', () => clock)
+    const first = run(store)
+    const { id } = await first.service.importSession(fresh)
+    await first.service.open(id, true)
+    first.service.closeAll()
+
+    clock = Date.now()
+    const second = run(store)
+    expect((await second.service.open(id)).changedOutside).toBeDefined()
   })
 })

@@ -2,6 +2,7 @@
 // Pure functions only: no React, no IPC. This is the part worth unit-testing.
 
 import type {
+  HistoryItem,
   PermissionModeName,
   SessionHistory,
   SlashCommandInfo,
@@ -89,6 +90,13 @@ export interface ThreadView {
    * window yet. It is listed, and opened when it is selected.
    */
   loaded: boolean
+  /** How many older messages of its session are not in the window. They can be asked for. */
+  earlier: number
+  /**
+   * Set while the thread is held back from opening: when its session changed
+   * outside the app, in milliseconds since 1970.
+   */
+  changedOutside?: number
   mode?: string
   /** The mode the thread was in before it went into plan mode, when that was seen. */
   modeBeforePlan?: string
@@ -134,6 +142,10 @@ export type Action =
       /** The app was closed while this thread was working. */
       wasInterrupted?: boolean
     }
+  /** The page of past messages that comes before the ones already shown. */
+  | { type: 'earlier'; id: string; history: SessionHistory }
+  /** The thread was not opened, because its session changed outside the app at that time. */
+  | { type: 'changedOutside'; id: string; at: number }
   | { type: 'note'; id: string; text: string; tone: 'quiet' | 'error' }
   | { type: 'event'; id: string; event: ThreadEvent; at: number }
 
@@ -519,6 +531,25 @@ export function splitTaskNote(message: string): { note?: string; text: string } 
   return { note: message.slice(NOTE_OPEN.length + 1, end), text: rest.replace(/^\n+/, '') }
 }
 
+/** Past messages of a session, as the window shows them. */
+function pastItems(items: HistoryItem[]): Item[] {
+  return items.map((item): Item => {
+    if (item.kind === 'note') return { kind: 'note', tone: 'quiet', text: item.text }
+    if (item.kind === 'user') {
+      // A past message that began with a task note shows it apart, as it did when sent.
+      const { note, text } = splitTaskNote(item.text)
+      return {
+        kind: 'user',
+        text,
+        images: [],
+        pastImages: item.images,
+        ...(note ? { note } : {})
+      }
+    }
+    return item
+  })
+}
+
 function emptyThread(
   known: Pick<
     ThreadView,
@@ -535,6 +566,7 @@ function emptyThread(
 ): ThreadView {
   return {
     ...known,
+    earlier: 0,
     items: [],
     streaming: '',
     approvals: [],
@@ -592,7 +624,7 @@ export function reducer(threads: ThreadView[], action: Action): ThreadView[] {
       return [...threads, ...added]
     }
     case 'opened':
-      return update(threads, action.id, (t) => ({ ...t, loaded: true }))
+      return update(threads, action.id, (t) => ({ ...t, loaded: true, changedOutside: undefined }))
     case 'removed':
       return threads.filter((thread) => thread.id !== action.id)
     case 'linked':
@@ -619,25 +651,6 @@ export function reducer(threads: ThreadView[], action: Action): ThreadView[] {
     case 'history': {
       // Past messages go first: anything already in the thread happened after them.
       const { items, omitted } = action.history
-      const before: Item[] =
-        omitted > 0
-          ? [{ kind: 'note', tone: 'quiet', text: `${omitted} earlier items are not shown.` }]
-          : []
-      const past: Item[] = items.map((item): Item => {
-        if (item.kind === 'note') return { kind: 'note', tone: 'quiet', text: item.text }
-        if (item.kind === 'user') {
-          // A past message that began with a task note shows it apart, as it did when sent.
-          const { note, text } = splitTaskNote(item.text)
-          return {
-            kind: 'user',
-            text,
-            images: [],
-            pastImages: item.images,
-            ...(note ? { note } : {})
-          }
-        }
-        return item
-      })
       const after: Item[] = [{ kind: 'note', tone: 'quiet', text: 'Resumed here.' }]
       if (action.wasInterrupted) {
         after.unshift({
@@ -649,9 +662,19 @@ export function reducer(threads: ThreadView[], action: Action): ThreadView[] {
       return update(threads, action.id, (t) => ({
         ...t,
         loaded: true,
-        items: [...before, ...past, ...after, ...t.items]
+        changedOutside: undefined,
+        earlier: omitted,
+        items: [...pastItems(items), ...after, ...t.items]
       }))
     }
+    case 'earlier':
+      return update(threads, action.id, (t) => ({
+        ...t,
+        earlier: action.history.omitted,
+        items: [...pastItems(action.history.items), ...t.items]
+      }))
+    case 'changedOutside':
+      return update(threads, action.id, (t) => ({ ...t, changedOutside: action.at }))
     case 'note':
       return update(threads, action.id, (t) => ({
         ...t,

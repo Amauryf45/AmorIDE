@@ -69,7 +69,14 @@ const MIGRATIONS: string[] = [
      value TEXT NOT NULL
    ) STRICT;`,
   // The task for which "tell Claude about it?" was answered, for each thread.
-  `ALTER TABLE threads ADD COLUMN task_note_for TEXT;`
+  `ALTER TABLE threads ADD COLUMN task_note_for TEXT;`,
+  // What the app remembers about a Claude Code session, whether or not it is a
+  // thread now: when I hid it from the unsorted list, and when the app last used it.
+  `CREATE TABLE sessions (
+     session_id TEXT PRIMARY KEY,
+     hidden_at INTEGER,
+     seen_at INTEGER
+   ) STRICT;`
 ]
 
 interface ThreadRow {
@@ -191,6 +198,8 @@ export class Store {
     cwd: string
     sessionId?: string
     taskId?: string | null
+    /** When it last did something, for a session made earlier somewhere else. Left out: now. */
+    lastActivity?: number
   }): StoredThread {
     const at = this.now()
     this.db
@@ -206,7 +215,7 @@ export class Store {
         thread.sessionId ?? null,
         thread.taskId ?? null,
         at,
-        at
+        thread.lastActivity ?? at
       )
     return this.thread(thread.id)!
   }
@@ -244,6 +253,48 @@ export class Store {
    */
   setTaskNoteFor(id: string, taskId: string): void {
     this.db.prepare('UPDATE threads SET task_note_for = ? WHERE id = ?').run(taskId, id)
+  }
+
+  /**
+   * Notes that this app is using a session right now. It is kept by session
+   * and not by thread: a thread that is closed and brought back is the same
+   * session, used by the same app.
+   */
+  setSessionSeen(sessionId: string): void {
+    this.db
+      .prepare(
+        `INSERT INTO sessions (session_id, seen_at) VALUES (?, ?)
+         ON CONFLICT (session_id) DO UPDATE SET seen_at = excluded.seen_at`
+      )
+      .run(sessionId, this.now())
+  }
+
+  /** When this app last used a session, or null when it never did. */
+  sessionSeen(sessionId: string): number | null {
+    const row = this.db
+      .prepare('SELECT seen_at FROM sessions WHERE session_id = ?')
+      .get(sessionId) as { seen_at: number | null } | undefined
+    return row?.seen_at ?? null
+  }
+
+  /** The past sessions I took off the unsorted list, by session id. */
+  hiddenSessions(): Set<string> {
+    const rows = this.db
+      .prepare('SELECT session_id FROM sessions WHERE hidden_at IS NOT NULL')
+      .all() as { session_id: string }[]
+    return new Set(rows.map((row) => row.session_id))
+  }
+
+  hideSessions(sessionIds: string[]): void {
+    const hide = this.db.prepare(
+      `INSERT INTO sessions (session_id, hidden_at) VALUES (?, ?)
+       ON CONFLICT (session_id) DO UPDATE SET hidden_at = excluded.hidden_at`
+    )
+    for (const sessionId of sessionIds) hide.run(sessionId, this.now())
+  }
+
+  unhideSessions(): void {
+    this.db.exec('UPDATE sessions SET hidden_at = NULL')
   }
 
   /** Forgets the thread. Its conversation stays in Claude Code's session files. */

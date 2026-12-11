@@ -11,6 +11,7 @@
 import { randomUUID } from 'node:crypto'
 import type {
   ApprovalDecision,
+  HistoryItem,
   ImageAttachment,
   PermissionModeName,
   SessionHistory,
@@ -21,12 +22,60 @@ import type {
   TaskStatus,
   ThreadEvent
 } from '../../shared/types'
+import { pageOf } from './history'
 import type { BackendEventSink, ThreadBackend } from './types'
 
 export const FAKE_SESSION: SessionSummary = {
   sessionId: 'fake-session-1',
   title: 'An earlier conversation',
   lastModified: Date.UTC(2026, 0, 15, 10, 0, 0)
+}
+
+/**
+ * Sessions as VS Code or a terminal would leave them, most recent first. The
+ * first one changed two minutes ago: it may still be open where it was made.
+ * The last one does not say which folder it worked in.
+ */
+export function fakeOutsideSessions(now: number = Date.now()): SessionSummary[] {
+  const on = (day: number): number => Date.UTC(2026, 10, day, 9, 0, 0)
+  return [
+    {
+      sessionId: 'fake-outside-fresh',
+      title: 'Still open in the editor',
+      lastModified: now - 120_000,
+      cwd: '/work/demo'
+    },
+    {
+      sessionId: 'fake-outside-login',
+      title: 'Fix the login page',
+      lastModified: on(20),
+      cwd: '/work/demo'
+    },
+    {
+      sessionId: 'fake-outside-trip',
+      title: 'Plan the trip',
+      lastModified: on(19),
+      cwd: '/home/me/notes'
+    },
+    {
+      sessionId: 'fake-outside-long',
+      title: 'A very long refactoring',
+      lastModified: on(18),
+      cwd: '/work/demo'
+    },
+    { sessionId: 'fake-outside-nowhere', title: 'A session with no folder', lastModified: on(1) }
+  ]
+}
+
+/** How many items the session "fake-outside-long" has: two full pages and a part of one. */
+export const FAKE_LONG_ITEMS = 700
+
+function longHistory(): HistoryItem[] {
+  return Array.from({ length: FAKE_LONG_ITEMS }, (_, index): HistoryItem =>
+    index % 2 === 0
+      ? { kind: 'user', text: `Old question ${index + 1}`, images: 0 }
+      : { kind: 'assistant', text: `Old answer ${index + 1}` }
+  )
 }
 
 export const FAKE_HISTORY: SessionHistory = {
@@ -328,8 +377,19 @@ export class FakeBackend implements ThreadBackend {
     return [FAKE_SESSION]
   }
 
-  async history(_dir: string, sessionId: string): Promise<SessionHistory> {
+  async listOutsideSessions(): Promise<SessionSummary[]> {
+    return fakeOutsideSessions()
+  }
+
+  async sessionInfo(sessionId: string): Promise<SessionSummary | undefined> {
+    return [FAKE_SESSION, ...fakeOutsideSessions()].find(
+      (session) => session.sessionId === sessionId
+    )
+  }
+
+  async history(_dir: string, sessionId: string, before?: number): Promise<SessionHistory> {
     if (sessionId === FAKE_SESSION.sessionId) return FAKE_HISTORY
+    if (sessionId === 'fake-outside-long') return pageOf(longHistory(), before)
     if (sessionId === 'fake-session-lost') throw new Error(`No session ${sessionId}.`)
     // The fake keeps no conversation. A session it started is told apart by its id.
     return { omitted: 0, items: [{ kind: 'assistant', text: `Earlier messages of ${sessionId}.` }] }

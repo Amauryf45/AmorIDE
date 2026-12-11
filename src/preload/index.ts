@@ -11,7 +11,8 @@ const api: AmorApi = {
   setActiveWorkspace: (workspaceId) => ipcRenderer.invoke('workspaces:setActive', workspaceId),
   listThreads: () => ipcRenderer.invoke('thread:list'),
   startThread: (request) => ipcRenderer.invoke('thread:start', request),
-  openThread: (threadId) => ipcRenderer.invoke('thread:open', threadId),
+  openThread: (threadId, anyway) => ipcRenderer.invoke('thread:open', threadId, anyway),
+  earlierHistory: (threadId, before) => ipcRenderer.invoke('thread:earlier', threadId, before),
   closeThread: (threadId) => ipcRenderer.invoke('thread:close', threadId),
   send: (threadId, text, images) => ipcRenderer.invoke('thread:send', threadId, text, images),
   stopTask: (threadId, taskId) => ipcRenderer.invoke('thread:stopTask', threadId, taskId),
@@ -20,7 +21,10 @@ const api: AmorApi = {
   resolveApproval: (threadId, requestId, decision) =>
     ipcRenderer.invoke('thread:approval', threadId, requestId, decision),
   listSessions: (dir) => ipcRenderer.invoke('sessions:list', dir),
-  sessionHistory: (dir, sessionId) => ipcRenderer.invoke('sessions:history', dir, sessionId),
+  unsortedSessions: () => ipcRenderer.invoke('sessions:unsorted'),
+  importSession: (request) => ipcRenderer.invoke('sessions:import', request),
+  hideSessions: (sessionIds) => ipcRenderer.invoke('sessions:hide', sessionIds),
+  unhideSessions: () => ipcRenderer.invoke('sessions:unhide'),
   onThreadEvent: (listener) => {
     const wrapped = (_event: IpcRendererEvent, envelope: ThreadEventEnvelope): void =>
       listener(envelope)

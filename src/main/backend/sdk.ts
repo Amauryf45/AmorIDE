@@ -21,6 +21,7 @@ import type {
   StartThreadOptions,
   TaskKind
 } from '../../shared/types'
+import { pageOf } from './history'
 import type { BackendEventSink, ThreadBackend } from './types'
 
 type Sdk = typeof import('@anthropic-ai/claude-agent-sdk')
@@ -153,8 +154,22 @@ function commandInfo(command: SlashCommand): SlashCommandInfo {
   }
 }
 
-/** A long session is shown from its most recent items only. */
-const HISTORY_LIMIT = 300
+/** A session as the app lists it, from what the SDK says about it. */
+function toSummary(session: {
+  sessionId: string
+  summary: string
+  lastModified: number
+  customTitle?: string
+  firstPrompt?: string
+  cwd?: string
+}): SessionSummary {
+  return {
+    sessionId: session.sessionId,
+    title: session.customTitle ?? session.summary ?? session.firstPrompt ?? session.sessionId,
+    lastModified: session.lastModified,
+    cwd: session.cwd
+  }
+}
 
 interface HistoryBlock {
   type?: string
@@ -293,16 +308,28 @@ export class SdkBackend implements ThreadBackend {
   async listSessions(dir: string): Promise<SessionSummary[]> {
     const sdk = await loadSdk()
     const sessions = await sdk.listSessions({ dir, limit: 30 })
-    return sessions.map((session) => ({
-      sessionId: session.sessionId,
-      title: session.customTitle ?? session.summary ?? session.firstPrompt ?? session.sessionId,
-      lastModified: session.lastModified,
-      cwd: session.cwd
-    }))
+    return sessions.map(toSummary)
+  }
+
+  async listOutsideSessions(): Promise<SessionSummary[]> {
+    const sdk = await loadSdk()
+    // What Claude Code's own "/resume" lists: sessions started by a person.
+    // Those started through the SDK, this app's included, are left out.
+    const sessions = await sdk.listSessions({ includeProgrammatic: false })
+    return sessions.map(toSummary)
+  }
+
+  async sessionInfo(sessionId: string, dir?: string): Promise<SessionSummary | undefined> {
+    const sdk = await loadSdk()
+    // A session can live under another folder than the one asked for, a git worktree for example.
+    const found =
+      (dir ? await sdk.getSessionInfo(sessionId, { dir }) : undefined) ??
+      (await sdk.getSessionInfo(sessionId))
+    return found ? toSummary(found) : undefined
   }
 
   /** Past messages of a session, read from Claude Code's own session file. */
-  async history(dir: string, sessionId: string): Promise<SessionHistory> {
+  async history(dir: string, sessionId: string, before?: number): Promise<SessionHistory> {
     const sdk = await loadSdk()
     const messages = await sdk.getSessionMessages(sessionId, { dir })
     const items: HistoryItem[] = []
@@ -332,8 +359,7 @@ export class SdkBackend implements ThreadBackend {
         }
       }
     }
-    const omitted = Math.max(0, items.length - HISTORY_LIMIT)
-    return { items: items.slice(-HISTORY_LIMIT), omitted }
+    return pageOf(items, before)
   }
 
   close(threadId: string): void {

@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ThreadEvent, ThreadState } from '../../shared/types'
-import { FAKE_COMMANDS, FAKE_HISTORY, FAKE_QUESTIONS, FAKE_SESSION, FakeBackend } from './fake'
+import {
+  FAKE_COMMANDS,
+  FAKE_HISTORY,
+  FAKE_LONG_ITEMS,
+  FAKE_QUESTIONS,
+  FAKE_SESSION,
+  FakeBackend
+} from './fake'
 import { StateTracker } from './state'
 
 type Kind = ThreadEvent['kind']
@@ -96,6 +103,43 @@ describe('a thread', () => {
     await backend.start({ cwd: '/work/demo', title: 'Demo' })
     await until('commands', () => of('commands').length === 1)
     expect(of('commands')[0].commands).toEqual(FAKE_COMMANDS)
+  })
+
+  it('lists sessions made elsewhere, the most recent first, one of them changed a moment ago', async () => {
+    const { backend } = setup()
+    const before = Date.now()
+    const outside = await backend.listOutsideSessions()
+    expect(outside.map((session) => session.sessionId)).toEqual([
+      'fake-outside-fresh',
+      'fake-outside-login',
+      'fake-outside-trip',
+      'fake-outside-long',
+      'fake-outside-nowhere'
+    ])
+    expect(outside.map((s) => s.lastModified)).toEqual(
+      [...outside.map((s) => s.lastModified)].sort((a, b) => b - a)
+    )
+    expect(before - outside[0].lastModified).toBeLessThan(5 * 60_000)
+    expect(outside.at(-1)?.cwd).toBeUndefined()
+
+    expect(await backend.sessionInfo('fake-outside-trip')).toMatchObject({
+      title: 'Plan the trip',
+      cwd: '/home/me/notes'
+    })
+    expect(await backend.sessionInfo(FAKE_SESSION.sessionId)).toEqual(FAKE_SESSION)
+    expect(await backend.sessionInfo('no-such-session')).toBeUndefined()
+  })
+
+  it('reads a long session a page at a time', async () => {
+    const { backend } = setup()
+    const last = await backend.history('/work/demo', 'fake-outside-long')
+    expect(last.items).toHaveLength(300)
+    expect(last.omitted).toBe(FAKE_LONG_ITEMS - 300)
+    expect(last.items.at(-1)).toEqual({ kind: 'assistant', text: `Old answer ${FAKE_LONG_ITEMS}` })
+    const first = await backend.history('/work/demo', 'fake-outside-long', 100)
+    expect(first.omitted).toBe(0)
+    expect(first.items).toHaveLength(100)
+    expect(first.items[0]).toEqual({ kind: 'user', text: 'Old question 1', images: 0 })
   })
 
   it('continues a past session under the same session id', async () => {

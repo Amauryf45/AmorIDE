@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto'
 import type {
   ApprovalDecision,
   ImageAttachment,
+  ImportSessionRequest,
   NewThreadRequest,
   OpenedThread,
   PermissionModeName,
@@ -16,14 +17,20 @@ import type {
   SessionSummary,
   ThreadEvent,
   ThreadState,
-  ThreadSummary
+  ThreadSummary,
+  UnsortedSessions
 } from '../shared/types'
 import { StateTracker } from './backend/state'
 import type { BackendEventSink, ThreadBackend, ThreadEventSink } from './backend/types'
-import type { Store } from './store'
+import type { Store, StoredThread } from './store'
 
 /** States that mean the thread was in the middle of something. */
 const BUSY: readonly ThreadState[] = ['running', 'waiting', 'background', 'interrupted']
+
+/** A session that changed less than this long ago may still be in use where it was changed. */
+export const RECENT_MS = 10 * 60_000
+/** Claude Code can still write to a session a little after this app saw its turn end. */
+const OWN_WRITE_MS = 30_000
 
 export interface ThreadServiceOptions {
   store: Store
@@ -31,6 +38,8 @@ export interface ThreadServiceOptions {
   toWindow: ThreadEventSink
   /** See StateTracker. */
   idleHoldMs?: number
+  /** The clock, for tests. */
+  now?: () => number
 }
 
 export class ThreadService {
@@ -42,9 +51,11 @@ export class ThreadService {
   /** Threads being opened, so that two clicks start one process. */
   private opening = new Map<string, Promise<void>>()
   private closing = false
+  private readonly now: () => number
 
   constructor(options: ThreadServiceOptions) {
     this.store = options.store
+    this.now = options.now ?? Date.now
     this.tracker = new StateTracker(
       (threadId, event) => {
         this.remember(threadId, event)
@@ -64,10 +75,20 @@ export class ThreadService {
     if (this.closing) return
     if (event.kind === 'init') this.store.setSession(threadId, event.sessionId)
     else if (event.kind === 'state') this.store.setLastState(threadId, event.state)
+    // A thread started in this run that changes state or ends a turn: this app
+    // is the one using its session. What it writes is not a change from outside.
+    if (event.kind === 'state' || event.kind === 'result') this.sessionInUse(threadId)
   }
 
-  list(): ThreadSummary[] {
-    return this.store.threads().map((thread) => ({
+  /** Notes that this app is using the session of a thread it started in this run. */
+  private sessionInUse(threadId: string): void {
+    if (!this.awake.has(threadId)) return
+    const sessionId = this.store.thread(threadId)?.sessionId
+    if (sessionId) this.store.setSessionSeen(sessionId)
+  }
+
+  private summary(thread: StoredThread): ThreadSummary {
+    return {
       id: thread.id,
       workspaceId: thread.workspaceId,
       title: thread.title,
@@ -77,7 +98,11 @@ export class ThreadService {
       taskId: thread.taskId,
       taskNoteFor: thread.taskNoteFor,
       lastActivity: thread.updatedAt
-    }))
+    }
+  }
+
+  list(): ThreadSummary[] {
+    return this.store.threads().map((thread) => this.summary(thread))
   }
 
   /** Starts a thread in a workspace. It stays in that workspace for good. */
@@ -103,12 +128,37 @@ export class ThreadService {
   }
 
   /**
-   * Starts the backend of a thread that is asleep, and returns its past
-   * messages. Sends nothing to Claude.
+   * When the thread's session changed a moment ago and not through this app:
+   * the time of that change. It may still be open in VS Code or a terminal, and
+   * a session used in two places at once can mix its messages.
    */
-  async open(threadId: string): Promise<OpenedThread> {
+  private async changedOutside(thread: StoredThread): Promise<number | undefined> {
+    if (!thread.sessionId) return undefined
+    let changed: number
+    try {
+      const info = await this.backend.sessionInfo(thread.sessionId, thread.cwd)
+      if (!info) return undefined
+      changed = info.lastModified
+    } catch {
+      // Not knowing is not a reason to stand in the way.
+      return undefined
+    }
+    const ours = changed <= (this.store.sessionSeen(thread.sessionId) ?? 0) + OWN_WRITE_MS
+    return !ours && this.now() - changed < RECENT_MS ? changed : undefined
+  }
+
+  /**
+   * Starts the backend of a thread that is asleep, and returns its past
+   * messages. Sends nothing to Claude. A thread whose session changed a moment
+   * ago outside the app is not started unless `anyway` is true.
+   */
+  async open(threadId: string, anyway = false): Promise<OpenedThread> {
     const thread = this.store.thread(threadId)
     if (!thread) throw new Error('This thread is no longer in the list.')
+    if (!anyway && !this.awake.has(threadId) && !this.opening.has(threadId)) {
+      const changedOutside = await this.changedOutside(thread)
+      if (changedOutside !== undefined) return { history: null, changedOutside }
+    }
     if (!this.awake.has(threadId)) {
       let opening = this.opening.get(threadId)
       if (!opening) {
@@ -119,6 +169,8 @@ export class ThreadService {
           )
           .then(() => {
             this.awake.add(threadId)
+            // From here on this app has the session open, whoever changed it last.
+            this.sessionInUse(threadId)
             this.tracker.sink(threadId, { kind: 'reopened' })
           })
           .finally(() => this.opening.delete(threadId))
@@ -135,11 +187,75 @@ export class ThreadService {
     }
   }
 
+  /** The page of a thread's past messages that comes before position `before`. */
+  earlierHistory(threadId: string, before: number): Promise<SessionHistory> {
+    const thread = this.store.thread(threadId)
+    if (!thread) throw new Error('This thread is no longer in the list.')
+    if (!thread.sessionId) throw new Error('This thread has no earlier messages.')
+    return this.backend.history(thread.cwd, thread.sessionId, before)
+  }
+
   /** Removes the thread from the list and ends its backend. The conversation is kept by Claude Code. */
   close(threadId: string): void {
+    const thread = this.store.thread(threadId)
+    this.sessionInUse(threadId)
     if (this.awake.delete(threadId)) this.backend.close(threadId)
     this.tracker.forget(threadId)
     this.store.removeThread(threadId)
+    // It was sorted once: closing it must not send its session back to the unsorted list.
+    if (thread?.sessionId) this.store.hideSessions([thread.sessionId])
+  }
+
+  /**
+   * The sessions made in VS Code or a terminal that are in no workspace yet.
+   * Left out: those that are threads already, those I hid, and those that do
+   * not say which folder they worked in, since they cannot be continued.
+   */
+  async unsorted(): Promise<UnsortedSessions> {
+    const threads = this.store.threads()
+    const hidden = this.store.hiddenSessions()
+    const outside = (await this.backend.listOutsideSessions()).filter(
+      (session) => session.cwd && !threads.some((thread) => thread.sessionId === session.sessionId)
+    )
+    return {
+      sessions: outside.filter((session) => !hidden.has(session.sessionId)),
+      hidden: outside.filter((session) => hidden.has(session.sessionId)).length
+    }
+  }
+
+  /**
+   * Makes a thread of a past session, in a workspace. Nothing is started and
+   * nothing is sent: the thread is asleep and opens when it is selected. A
+   * session that is a thread already comes back as that thread.
+   */
+  async importSession(request: ImportSessionRequest): Promise<ThreadSummary> {
+    const already = this.store.threads().find((thread) => thread.sessionId === request.sessionId)
+    if (already) return this.summary(already)
+    const session = await this.backend.sessionInfo(request.sessionId, request.dir)
+    if (!session) throw new Error('This session was not found. It may have been deleted.')
+    const cwd = session.cwd ?? request.dir
+    if (!cwd) throw new Error('This session does not say which folder it worked in.')
+    const thread = this.store.addThread({
+      id: randomUUID(),
+      workspaceId: request.workspaceId,
+      title: session.title.replace(/\s+/g, ' ').trim().slice(0, 200) || 'Past session',
+      cwd,
+      sessionId: session.sessionId,
+      taskId: request.taskId,
+      lastActivity: session.lastModified
+    })
+    return this.summary(thread)
+  }
+
+  /** Takes sessions off the unsorted list without making threads of them. */
+  hideSessions(sessionIds: string[]): Promise<UnsortedSessions> {
+    this.store.hideSessions(sessionIds)
+    return this.unsorted()
+  }
+
+  unhideSessions(): Promise<UnsortedSessions> {
+    this.store.unhideSessions()
+    return this.unsorted()
   }
 
   /** Gives a thread another name. Works on a thread that is asleep. */
@@ -184,10 +300,6 @@ export class ThreadService {
     return this.backend.listSessions(dir)
   }
 
-  history(dir: string, sessionId: string): Promise<SessionHistory> {
-    return this.backend.history(dir, sessionId)
-  }
-
   /**
    * Called when the app quits. The state each thread is in right now is what
    * the next run must see, so it is written before the backends are ended:
@@ -197,6 +309,8 @@ export class ThreadService {
     if (this.closing) return
     for (const threadId of this.awake) {
       this.store.setLastState(threadId, this.tracker.stateOf(threadId))
+      // Up to now, what changed these sessions was this app.
+      this.sessionInUse(threadId)
     }
     this.closing = true
     this.tracker.stop()

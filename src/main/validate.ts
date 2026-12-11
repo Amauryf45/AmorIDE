@@ -5,6 +5,7 @@ import { isAbsolute } from 'node:path'
 import type {
   ApprovalDecision,
   ImageAttachment,
+  ImportSessionRequest,
   NewThreadRequest,
   PermissionModeName,
   StartThreadOptions
@@ -143,6 +144,42 @@ export function checkNewThread(request: unknown, workspaces: readonly string[]):
     workspaceId,
     taskId: taskId === undefined ? null : checkTaskId(taskId)
   }
+}
+
+/** Throws a message fit to show to the user when a past session cannot be imported as asked. */
+export function checkImport(request: unknown, workspaces: readonly string[]): ImportSessionRequest {
+  const given = (request ?? {}) as { [key: string]: unknown }
+  const workspaceId = checkWorkspace(given.workspaceId, workspaces)
+  const [sessionId] = checkSessionIds([given.sessionId])
+  const dir = given.dir === undefined || given.dir === '' ? null : checkFolder(given.dir)
+  return {
+    sessionId,
+    workspaceId,
+    ...(dir ? { dir } : {}),
+    taskId: given.taskId === undefined ? null : checkTaskId(given.taskId)
+  }
+}
+
+/** Session ids the window gives: a list of plain names, not too many. */
+export function checkSessionIds(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 5000) {
+    throw new Error('These sessions could not be read.')
+  }
+  return value.map((id) => {
+    // A session id names a file of Claude Code: nothing in it may walk to another folder.
+    if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(id)) {
+      throw new Error('This session could not be read.')
+    }
+    return id
+  })
+}
+
+/** A position in a session's past messages. */
+export function checkPosition(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    throw new Error('This place in the conversation could not be read.')
+  }
+  return value
 }
 
 /** The name of a thread: trimmed, and cut when it is far too long. */

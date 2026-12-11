@@ -95,14 +95,19 @@ try {
   results.stopMs = Date.now() - before
   await shot('4-stopped')
 
-  // 4. Resume: open the session of this run from the list. Its past messages
-  // must show. No message is sent, so the session file is not written to.
+  // 4. Resume: close the thread, then bring its session back from the list of
+  // past sessions. Its past messages must show. No message is sent, so the
+  // session file is not written to. The session changed a moment ago, but
+  // through this app: it must open without the "changed outside" warning.
+  await page.getByTestId('close-thread').click()
+  await page.getByTestId('thread-row').first().waitFor({ state: 'detached' })
   await page.getByTestId('past-sessions').click()
   await page.getByTestId('show-sessions').click()
   await page.getByTestId('session-row').first().waitFor({ timeout: 15_000 })
   results.sessionsListed = await page.getByTestId('session-row').count()
   await page.getByTestId('session-row').first().click()
   await page.getByTestId('messages').getByText('Resumed here.').waitFor({ timeout: 15_000 })
+  results.heldBack = (await page.getByTestId('changed-outside').count()) > 0
   results.resume = await page.evaluate(() => {
     const stream = document.querySelector('[data-testid="messages"]')
     return {
@@ -117,6 +122,7 @@ try {
   results.ok =
     results.resume.firstPromptShown &&
     results.resume.userTurnsShown === 3 &&
+    !results.heldBack &&
     results.layout.headerOnScreen &&
     results.layout.composerOnScreen &&
     !results.layout.pageScrolls &&

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import type {
   ImageAttachment,
   ImageMediaType,
@@ -8,6 +8,8 @@ import type {
   SmokeReport,
   TaskBoard as Board,
   ThreadEventEnvelope,
+  ThreadSummary,
+  UnsortedSessions,
   Workspace
 } from '../../shared/types'
 import {
@@ -30,6 +32,8 @@ import {
 } from './model'
 import { ApprovalCard } from './Approvals'
 import { Prose } from './Prose'
+import { Sessions } from './Sessions'
+import { changedAgo } from './sessions-model'
 import { SlashMenu } from './SlashMenu'
 import { TaskBoard } from './TaskBoard'
 import { suggestTask, taskNote, taskOptions, taskToTell } from './tasks-model'
@@ -43,7 +47,7 @@ const SLASH_MENU_ID = 'slash-menu'
 /** What is in front in a workspace: the selected thread, and whether it or the board shows. */
 interface Front {
   activeId?: string
-  view: 'board' | 'thread'
+  view: 'board' | 'thread' | 'sessions'
 }
 const NO_FRONT: Front = { view: 'board' }
 const NO_BOARD: Board = { dir: null, tasks: [] }
@@ -149,6 +153,11 @@ function App(): React.JSX.Element {
   const [home, setHome] = useState('')
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [sessionsNote, setSessionsNote] = useState<string>()
+  // The sessions made outside the app that are in no workspace yet. One list for the whole app.
+  const [unsorted, setUnsorted] = useState<UnsortedSessions>()
+  const [unsortedError, setUnsortedError] = useState<string>()
+  // The height of the conversation before older messages were put above it.
+  const heightBeforeEarlier = useRef<number | undefined>(undefined)
   const [startNote, setStartNote] = useState<string>()
   // The task chosen for the next thread: an id, '' for no task, undefined while not chosen.
   const [newTask, setNewTask] = useState<string>()
@@ -180,7 +189,8 @@ function App(): React.JSX.Element {
   >(undefined)
 
   const active = threads.find((t) => t.id === activeId)
-  const showBoard = view === 'board' || !active
+  const showSessions = view === 'sessions'
+  const showBoard = !showSessions && (view === 'board' || !active)
   const openTasks = taskOptions(board.tasks, null)
   const taskTitle = (taskId: string): string =>
     board.tasks.find((task) => task.id === taskId)?.title ?? taskId
@@ -208,6 +218,15 @@ function App(): React.JSX.Element {
     (folder: string, file: string) => window.api.readTaskFile(workspaceId, folder, file),
     [workspaceId]
   )
+  const readUnsorted = useCallback(async (): Promise<void> => {
+    try {
+      setUnsorted(await window.api.unsortedSessions())
+      setUnsortedError(undefined)
+    } catch (error) {
+      setUnsortedError(reasonOf(error))
+    }
+  }, [])
+
   const busy = active?.state === 'running' || active?.state === 'waiting'
   const anyTaskRunning = allThreads.some((t) => runningTasks(t).length > 0)
 
@@ -251,6 +270,11 @@ function App(): React.JSX.Element {
   useEffect(() => {
     void window.api.listThreads().then((listed) => dispatch({ type: 'listed', threads: listed }))
   }, [])
+
+  // The sessions to sort are counted at the start, and read again each time their list is shown.
+  useEffect(() => {
+    void readUnsorted()
+  }, [readUnsorted, showSessions])
 
   // A clock: every second for the running time of a subagent, otherwise twice a
   // minute, which is enough for "5 min" in the thread list.
@@ -340,13 +364,13 @@ function App(): React.JSX.Element {
     if (el) stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
   }
 
-  const startThread = async (resume?: SessionSummary): Promise<void> => {
+  const startThread = async (): Promise<void> => {
     const cwd = folder.trim()
     if (!cwd || !workspaceId) return
     const taskId = newTask || null
     const task = board.tasks.find((candidate) => candidate.id === taskId)
     // A thread about a task is named after it: seven "New thread" rows tell nothing apart.
-    const title = resume ? resume.title : (task?.title ?? `New thread in ${folderName(cwd)}`)
+    const title = task?.title ?? `New thread in ${folderName(cwd)}`
     setStartNote(undefined)
     let id: string
     try {
@@ -354,7 +378,6 @@ function App(): React.JSX.Element {
         workspaceId,
         cwd,
         title,
-        resume: resume?.sessionId,
         taskId
       })
     } catch (error) {
@@ -364,23 +387,76 @@ function App(): React.JSX.Element {
     dispatch({ type: 'created', id, workspaceId, cwd, title, taskId, at: Date.now() })
     setNewTask(undefined)
     showThread(id)
-    if (!resume) return
+  }
+
+  /** Puts a thread the main process just made into the list, without opening it. */
+  const listThread = (summary: ThreadSummary): void =>
+    dispatch({ type: 'listed', threads: [summary] })
+
+  /** From the unsorted list: the session becomes a thread of that workspace. Nothing is opened. */
+  const addSession = async (session: SessionSummary, inWorkspace: string): Promise<void> => {
     try {
-      const history = await window.api.sessionHistory(cwd, resume.sessionId)
-      dispatch({ type: 'history', id, history })
+      listThread(
+        await window.api.importSession({ sessionId: session.sessionId, workspaceId: inWorkspace })
+      )
+      await readUnsorted()
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error)
-      dispatch({
-        type: 'note',
-        id,
-        tone: 'error',
-        text: `Past messages could not be loaded: ${reason}. The thread itself still has them.`
-      })
+      setUnsortedError(reasonOf(error))
     }
   }
 
-  /** Starts a thread kept from an earlier run and brings its past messages into the window. */
-  const openThread = async (id: string, wasInterrupted: boolean): Promise<void> => {
+  const hideSessions = async (sessionIds: string[]): Promise<void> => {
+    try {
+      setUnsorted(await window.api.hideSessions(sessionIds))
+    } catch (error) {
+      setUnsortedError(reasonOf(error))
+    }
+  }
+
+  const unhideSessions = async (): Promise<void> => {
+    try {
+      setUnsorted(await window.api.unhideSessions())
+    } catch (error) {
+      setUnsortedError(reasonOf(error))
+    }
+  }
+
+  /**
+   * From the past sessions of the folder: the session becomes a thread of this
+   * workspace and comes to the front, where it opens like any thread kept from
+   * an earlier run. A session that is a thread already is shown where it is.
+   */
+  const resumeSession = async (session: SessionSummary): Promise<void> => {
+    if (!workspaceId) return
+    setSessionsNote(undefined)
+    try {
+      const summary = await window.api.importSession({
+        sessionId: session.sessionId,
+        workspaceId,
+        dir: folder.trim(),
+        taskId: newTask || null
+      })
+      listThread(summary)
+      setNewTask(undefined)
+      stickToBottom.current = true
+      setAskingNote(undefined)
+      if (summary.workspaceId !== workspaceId) {
+        setWorkspaceId(summary.workspaceId)
+        void window.api.setActiveWorkspace(summary.workspaceId)
+      }
+      setFront(summary.workspaceId, { activeId: summary.id, view: 'thread' })
+      void readUnsorted()
+    } catch (error) {
+      setSessionsNote(`The session was not resumed: ${reasonOf(error)}`)
+    }
+  }
+
+  /**
+   * Starts a thread kept from an earlier run and brings its past messages into
+   * the window. A thread whose session changed a moment ago outside the app is
+   * held back, unless `anyway` says I was told and want it open.
+   */
+  const openThread = async (id: string, wasInterrupted: boolean, anyway = false): Promise<void> => {
     if (opening.current.has(id)) return
     opening.current.add(id)
     setOpenErrors((current) => {
@@ -389,7 +465,11 @@ function App(): React.JSX.Element {
       return next
     })
     try {
-      const opened = await window.api.openThread(id)
+      const opened = await window.api.openThread(id, anyway)
+      if (opened.changedOutside !== undefined) {
+        dispatch({ type: 'changedOutside', id, at: opened.changedOutside })
+        return
+      }
       if (opened.history) {
         dispatch({ type: 'history', id, history: opened.history, wasInterrupted })
       } else {
@@ -413,12 +493,43 @@ function App(): React.JSX.Element {
   // A remembered thread is opened when it is selected. One that was interrupted
   // waits for a click on Resume, and one that failed to open waits for "Try again".
   const toOpen =
-    active && !active.loaded && active.state !== 'interrupted' && !openErrors[active.id]
+    active &&
+    !active.loaded &&
+    active.state !== 'interrupted' &&
+    active.changedOutside === undefined &&
+    !openErrors[active.id]
       ? active.id
       : undefined
   useEffect(() => {
     if (toOpen) void openThread(toOpen, false)
   }, [toOpen])
+
+  /** Brings the page of messages before the ones shown, and keeps what I was reading in place. */
+  const showEarlier = async (): Promise<void> => {
+    if (!active || active.earlier === 0) return
+    const id = active.id
+    try {
+      const history = await window.api.earlierHistory(id, active.earlier)
+      heightBeforeEarlier.current = streamRef.current?.scrollHeight
+      dispatch({ type: 'earlier', id, history })
+    } catch (error) {
+      dispatch({
+        type: 'note',
+        id,
+        tone: 'error',
+        text: `Earlier messages could not be loaded: ${reasonOf(error)}`
+      })
+    }
+  }
+
+  // Messages put above the others push them down: the view is moved by as much.
+  useLayoutEffect(() => {
+    const el = streamRef.current
+    const before = heightBeforeEarlier.current
+    if (!el || before === undefined) return
+    heightBeforeEarlier.current = undefined
+    el.scrollTop += el.scrollHeight - before
+  }, [active?.earlier])
 
   const closeThread = async (): Promise<void> => {
     if (!active) return
@@ -730,6 +841,20 @@ function App(): React.JSX.Element {
           Tasks
           {board.tasks.length > 0 && <span className="quiet">{board.tasks.length}</span>}
         </button>
+        <button
+          type="button"
+          className="rail-nav"
+          aria-current={showSessions ? 'true' : undefined}
+          onClick={() => setFront(workspaceId, { activeId, view: 'sessions' })}
+          data-testid="show-unsorted"
+        >
+          Unsorted sessions
+          {unsorted !== undefined && unsorted.sessions.length > 0 && (
+            <span className="quiet" data-testid="unsorted-count">
+              {unsorted.sessions.length}
+            </span>
+          )}
+        </button>
 
         <form
           className="new-thread"
@@ -799,7 +924,7 @@ function App(): React.JSX.Element {
                 className="thread-row"
                 data-testid="thread-row"
                 data-state={t.state}
-                aria-current={t.id === activeId && !showBoard ? 'true' : undefined}
+                aria-current={t.id === activeId && !showBoard && !showSessions ? 'true' : undefined}
                 onClick={() => showThread(t.id)}
               >
                 <span className="thread-title">{t.title}</span>
@@ -835,7 +960,7 @@ function App(): React.JSX.Element {
             <button
               key={s.sessionId}
               className="session-row"
-              onClick={() => void startThread(s)}
+              onClick={() => void resumeSession(s)}
               data-testid="session-row"
             >
               <span className="thread-title">{s.title}</span>
@@ -846,6 +971,19 @@ function App(): React.JSX.Element {
       </aside>
 
       <main className="pane">
+        {showSessions && (
+          <Sessions
+            unsorted={unsorted}
+            error={unsortedError}
+            workspaces={workspaces}
+            workspaceId={workspaceId}
+            home={home}
+            now={now}
+            onAdd={(session, inWorkspace) => void addSession(session, inWorkspace)}
+            onHide={(sessionIds) => void hideSessions(sessionIds)}
+            onUnhide={() => void unhideSessions()}
+          />
+        )}
         {showBoard && (
           <TaskBoard
             key={workspaceId}
@@ -859,7 +997,7 @@ function App(): React.JSX.Element {
             readFile={readTaskFile}
           />
         )}
-        {!showBoard && active && (
+        {!showBoard && !showSessions && active && (
           <>
             <header className="pane-header" data-testid="header">
               <div className="pane-title">
@@ -986,6 +1124,24 @@ function App(): React.JSX.Element {
                               Try again
                             </button>
                           </>
+                        ) : active.changedOutside !== undefined ? (
+                          <>
+                            <p data-testid="changed-outside">
+                              This session changed {changedAgo(active.changedOutside, now)} in VS
+                              Code or a terminal, and may still be open there. Used in two places at
+                              once, a session can mix its messages. Close it there first.
+                            </p>
+                            <button
+                              type="button"
+                              className="primary"
+                              onClick={() =>
+                                void openThread(active.id, active.state === 'interrupted', true)
+                              }
+                              data-testid="open-anyway"
+                            >
+                              Open it here
+                            </button>
+                          </>
                         ) : active.state === 'interrupted' ? (
                           <>
                             <p>
@@ -1005,6 +1161,16 @@ function App(): React.JSX.Element {
                           <p className="quiet">Opening this thread.</p>
                         )}
                       </div>
+                    )}
+                    {active.loaded && active.earlier > 0 && (
+                      <button
+                        type="button"
+                        className="earlier"
+                        onClick={() => void showEarlier()}
+                        data-testid="show-earlier"
+                      >
+                        Show earlier messages ({active.earlier} more)
+                      </button>
                     )}
                     {active.loaded && active.items.length === 0 && !active.streaming && (
                       <p className="quiet">Write the first message below.</p>

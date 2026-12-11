@@ -5,7 +5,10 @@ import {
   checkDecision,
   checkFolder,
   checkImages,
+  checkImport,
   checkNewThread,
+  checkPosition,
+  checkSessionIds,
   checkStartOptions,
   checkTaskId,
   checkText,
@@ -201,5 +204,63 @@ describe('the name of a thread', () => {
   it('cannot be empty or something else than text', () => {
     expect(() => checkTitle('   ')).toThrow('The thread needs a name.')
     expect(() => checkTitle(undefined)).toThrow('The thread needs a name.')
+  })
+})
+
+describe('a past session to put into a workspace', () => {
+  const known = ['main', 'personal']
+
+  it('is taken with its workspace, and a folder and a task when given', () => {
+    expect(checkImport({ sessionId: 'abc-123', workspaceId: 'personal' }, known)).toEqual({
+      sessionId: 'abc-123',
+      workspaceId: 'personal',
+      taskId: null
+    })
+    expect(
+      checkImport(
+        { sessionId: 'abc-123', workspaceId: 'main', dir: '/work/demo', taskId: ' DEMO-1 ' },
+        known
+      )
+    ).toEqual({ sessionId: 'abc-123', workspaceId: 'main', dir: '/work/demo', taskId: 'DEMO-1' })
+    // An empty folder box is no folder.
+    expect(
+      checkImport({ sessionId: 'abc', workspaceId: 'main', dir: '' }, known).dir
+    ).toBeUndefined()
+  })
+
+  it('is refused for a workspace that does not exist, a folder that is not a full path, or nothing', () => {
+    expect(() => checkImport({ sessionId: 'abc', workspaceId: 'nope' }, known)).toThrow(
+      'workspace does not exist'
+    )
+    expect(() =>
+      checkImport({ sessionId: 'abc', workspaceId: 'main', dir: 'demo' }, known)
+    ).toThrow('full path')
+    expect(() => checkImport(null, known)).toThrow()
+  })
+
+  it('is refused when its id could name a file somewhere else', () => {
+    for (const id of ['../../etc/passwd', 'a/b', '', 'a b', 'x'.repeat(101), 7, null]) {
+      expect(() => checkImport({ sessionId: id, workspaceId: 'main' }, known)).toThrow(
+        'session could not be read'
+      )
+    }
+  })
+})
+
+describe('sessions to hide, and a place in a conversation', () => {
+  it('takes a list of session ids, and refuses none, too many, or something else', () => {
+    expect(checkSessionIds(['a-1', 'b_2'])).toEqual(['a-1', 'b_2'])
+    expect(() => checkSessionIds([])).toThrow()
+    expect(() => checkSessionIds('a-1')).toThrow()
+    expect(() => checkSessionIds(Array.from({ length: 5001 }, () => 'a'))).toThrow()
+    expect(() => checkSessionIds(['ok', '../x'])).toThrow()
+  })
+
+  it('takes a position that is a whole number from zero up', () => {
+    expect(checkPosition(0)).toBe(0)
+    expect(checkPosition(400)).toBe(400)
+    for (const bad of [-1, 1.5, '3', null, Number.NaN]) {
+      expect(() => checkPosition(bad)).toThrow('place in the conversation')
+    }
   })
 })

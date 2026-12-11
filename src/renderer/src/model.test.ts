@@ -320,12 +320,44 @@ describe('what the user does', () => {
       ]
     )
     expect(thread.items).toEqual([
-      { kind: 'note', tone: 'quiet', text: '2 earlier items are not shown.' },
       { kind: 'user', text: 'Old question', images: [], pastImages: 1 },
       { kind: 'assistant', text: 'Old answer' },
       { kind: 'note', tone: 'quiet', text: 'Resumed here.' },
       { kind: 'note', tone: 'quiet', text: 'Live note' }
     ])
+    // Two older messages are not in the window. They can be asked for.
+    expect(thread.earlier).toBe(2)
+  })
+
+  it('puts an earlier page of past messages above the ones shown, until none is left', () => {
+    const thread = threadAfter(
+      [],
+      [
+        {
+          type: 'history',
+          id: 't',
+          history: { omitted: 2, items: [{ kind: 'assistant', text: 'Third' }] }
+        },
+        {
+          type: 'earlier',
+          id: 't',
+          history: {
+            omitted: 0,
+            items: [
+              { kind: 'user', text: 'First', images: 0 },
+              { kind: 'assistant', text: 'Second' }
+            ]
+          }
+        }
+      ]
+    )
+    expect(thread.items.map((item) => ('text' in item ? item.text : ''))).toEqual([
+      'First',
+      'Second',
+      'Third',
+      'Resumed here.'
+    ])
+    expect(thread.earlier).toBe(0)
   })
 
   it('leaves other threads alone', () => {
@@ -768,5 +800,47 @@ describe('telling Claude about the task of a thread', () => {
     ])
     const [answered] = reducer(threads, { type: 'taskNoteAnswered', id: 'new', taskId: 'DEMO-7' })
     expect(answered.taskNoteFor).toBe('DEMO-7')
+  })
+})
+
+describe('a thread whose session changed outside the app', () => {
+  const listed: Action = {
+    type: 'listed',
+    threads: [
+      {
+        id: 'old',
+        workspaceId: 'main',
+        title: 'From the editor',
+        cwd: CWD,
+        state: 'idle',
+        awake: false,
+        taskId: null,
+        taskNoteFor: null,
+        lastActivity: 1
+      }
+    ]
+  }
+
+  it('is held back with the time of the change, and is not loaded', () => {
+    const [thread] = [listed, { type: 'changedOutside', id: 'old', at: 5000 } as Action].reduce(
+      reducer,
+      []
+    )
+    expect(thread).toMatchObject({ changedOutside: 5000, loaded: false })
+  })
+
+  it('is no longer held back once it is opened, with or without past messages', () => {
+    const held = [listed, { type: 'changedOutside', id: 'old', at: 5000 } as Action].reduce(
+      reducer,
+      []
+    )
+    const [withHistory] = reducer(held, {
+      type: 'history',
+      id: 'old',
+      history: { omitted: 0, items: [] }
+    })
+    expect(withHistory).toMatchObject({ loaded: true, changedOutside: undefined })
+    const [without] = reducer(held, { type: 'opened', id: 'old' })
+    expect(without).toMatchObject({ loaded: true, changedOutside: undefined })
   })
 })

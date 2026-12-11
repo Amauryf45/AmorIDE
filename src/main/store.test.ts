@@ -91,6 +91,13 @@ describe('threads', () => {
     second.close()
   })
 
+  it('made of a session from somewhere else keep when that session last did something', () => {
+    const store = memoryStore()
+    const thread = store.addThread({ ...demo, sessionId: 'session-9', lastActivity: 42 })
+    // Created now, so that it comes last in the list, but last active when the session was.
+    expect(thread).toMatchObject({ createdAt: 1000, updatedAt: 42, sessionId: 'session-9' })
+  })
+
   it('are not touched by a change that changes nothing', () => {
     const store = memoryStore()
     store.addThread({ ...demo, sessionId: 'session-9' })
@@ -151,6 +158,13 @@ describe('a store file', () => {
       'updated_at',
       'task_note_for'
     ])
+    // What is kept about sessions is ids and times, nothing of what was said in them.
+    const kept = new DatabaseSync(path)
+    const sessionColumns = (
+      kept.prepare('PRAGMA table_info(sessions)').all() as { name: string }[]
+    ).map((column) => column.name)
+    kept.close()
+    expect(sessionColumns).toEqual(['session_id', 'hidden_at', 'seen_at'])
   })
 
   it('remembers the folder a workspace reads its tasks from', () => {
@@ -225,5 +239,38 @@ describe('a store file', () => {
     db.exec('PRAGMA user_version = 99')
     db.close()
     expect(() => new Store(path)).toThrow('written by a newer AmorIDE')
+  })
+})
+
+describe('what is remembered about sessions', () => {
+  it('is which ones I hid, across a restart, until I bring them back', () => {
+    const path = storeFile()
+    const first = new Store(path)
+    expect(first.hiddenSessions()).toEqual(new Set())
+    first.hideSessions(['s1', 's2'])
+    first.hideSessions(['s2'])
+    first.close()
+
+    const second = new Store(path)
+    expect(second.hiddenSessions()).toEqual(new Set(['s1', 's2']))
+    second.unhideSessions()
+    expect(second.hiddenSessions()).toEqual(new Set())
+    second.close()
+  })
+
+  it('is when the app last used each one, whether hidden or not', () => {
+    const store = memoryStore()
+    expect(store.sessionSeen('s1')).toBeNull()
+    store.setSessionSeen('s1')
+    store.hideSessions(['s1'])
+    store.setSessionSeen('s1')
+    expect(store.sessionSeen('s1')).toBe(1002)
+    expect(store.hiddenSessions()).toEqual(new Set(['s1']))
+    // Bringing hidden sessions back does not forget when they were used.
+    store.unhideSessions()
+    expect(store.sessionSeen('s1')).toBe(1002)
+    // A session that was only hidden was never used.
+    store.hideSessions(['s2'])
+    expect(store.sessionSeen('s2')).toBeNull()
   })
 })

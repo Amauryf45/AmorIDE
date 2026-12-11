@@ -223,6 +223,30 @@ export interface OpenedThread {
   history: SessionHistory | null
   /** Why the past messages could not be read. The thread itself is open. */
   historyError?: string
+  /**
+   * Set when the thread was NOT opened: its session changed at this time, in
+   * milliseconds since 1970, in VS Code or a terminal, and may still be in use
+   * there. Asking again with `anyway` opens it.
+   */
+  changedOutside?: number
+}
+
+/** The sessions made outside the app that are in no workspace yet. */
+export interface UnsortedSessions {
+  /** Made in VS Code or a terminal, most recent first. Each says which folder it worked in. */
+  sessions: SessionSummary[]
+  /** How many more I hid by hand. */
+  hidden: number
+}
+
+/** What the window asks for when it puts a past session into a workspace. */
+export interface ImportSessionRequest {
+  sessionId: string
+  workspaceId: string
+  /** The folder the session was listed for. Used when the session does not say where it worked. */
+  dir?: string
+  /** The task the thread is about, by the task's id. Null or left out for no task. */
+  taskId?: string | null
 }
 
 export interface TaskBoardChange {
@@ -249,9 +273,13 @@ export type HistoryItem =
   | { kind: 'tool'; name: string; input: unknown; fromSubagent: boolean }
   | { kind: 'note'; text: string }
 
+/** One page of a session's past messages. */
 export interface SessionHistory {
   items: HistoryItem[]
-  /** How many older items were left out because the session is long. */
+  /**
+   * How many older items come before these. It is also the position to ask
+   * for the page before this one.
+   */
   omitted: number
 }
 
@@ -281,9 +309,12 @@ export interface AmorApi {
   startThread(request: NewThreadRequest): Promise<string>
   /**
    * Starts a thread kept from an earlier run and returns its past messages.
-   * Sends nothing to Claude.
+   * Sends nothing to Claude. A thread whose session changed a moment ago
+   * outside the app is not started unless `anyway` is true.
    */
-  openThread(threadId: string): Promise<OpenedThread>
+  openThread(threadId: string, anyway?: boolean): Promise<OpenedThread>
+  /** The page of past messages that comes before position `before`. */
+  earlierHistory(threadId: string, before: number): Promise<SessionHistory>
   /** Removes a thread from the list. Its conversation stays in Claude Code's history. */
   closeThread(threadId: string): Promise<void>
   send(threadId: string, text: string, images?: ImageAttachment[]): Promise<void>
@@ -292,7 +323,18 @@ export interface AmorApi {
   setPermissionMode(threadId: string, mode: PermissionModeName): Promise<void>
   resolveApproval(threadId: string, requestId: string, decision: ApprovalDecision): Promise<void>
   listSessions(dir: string): Promise<SessionSummary[]>
-  sessionHistory(dir: string, sessionId: string): Promise<SessionHistory>
+  /** Sessions made in VS Code or a terminal that are in no workspace yet. */
+  unsortedSessions(): Promise<UnsortedSessions>
+  /**
+   * Puts a past session into a workspace as a thread. The thread is not started
+   * and nothing is sent: it opens when it is selected. A session that is a
+   * thread already comes back as that thread.
+   */
+  importSession(request: ImportSessionRequest): Promise<ThreadSummary>
+  /** Takes sessions off the unsorted list without making threads of them. */
+  hideSessions(sessionIds: string[]): Promise<UnsortedSessions>
+  /** Brings every hidden session back to the unsorted list. */
+  unhideSessions(): Promise<UnsortedSessions>
   onThreadEvent(listener: (envelope: ThreadEventEnvelope) => void): () => void
   /** Gives a thread another name in the list. */
   renameThread(threadId: string, title: string): Promise<void>

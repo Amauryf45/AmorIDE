@@ -20,6 +20,8 @@ Threads run through the Claude Agent SDK, which starts Claude Code as a subproce
 - `src/renderer/` is the UI. It is sandboxed and has no Node access. `model.ts` holds what the window knows about each thread and how events change it; `TaskPanel.tsx` shows subagents and background commands; `SlashMenu.tsx` is the list that opens when a message starts with `/`.
 - `src/shared/` holds the types that cross between them.
 
+`Sessions.tsx` is the list of sessions started in VS Code or a terminal that are in no workspace yet.
+
 ## Checks without Claude
 
 ```bash
@@ -42,7 +44,7 @@ If it fails with `Cannot read properties of undefined (reading 'whenReady')`, th
 
 ## UI check
 
-Drives the real window like a person would: starts a thread, waits for the approval card and clicks Allow, checks that the header and the message box stay on screen on a long thread, and clicks Stop. It saves screenshots and makes three small Claude calls.
+Drives the real window like a person would: starts a thread, waits for the approval card and clicks Allow, checks that the header and the message box stay on screen on a long thread, clicks Stop, then closes the thread and brings its session back from the past sessions. It saves screenshots and makes three small Claude calls.
 
 ```bash
 npx electron-vite build
@@ -77,7 +79,7 @@ node scripts/ui-check-parity.mjs /some/empty/folder /folder/for/screenshots
 
 ## What the app keeps
 
-The thread list, the tasks folder and the links from threads to tasks are kept in `amoride.db`, in the app's data folder (`~/Library/Application Support/amoride/` when run with `npm run dev`). It holds each thread's name, folder, Claude Code session id, last state, and the task I was asked about telling Claude. It never holds message text: the conversation stays in Claude Code's own session files. Closing the window quits the app; the list comes back at the next start.
+The thread list, the tasks folder and the links from threads to tasks are kept in `amoride.db`, in the app's data folder (`~/Library/Application Support/amoride/` when run with `npm run dev`). It holds each thread's name, folder, Claude Code session id, last state, and the task I was asked about telling Claude. For past sessions it holds ids and times only: which ones were hidden from the unsorted list, and when the app last used each. It never holds message text: the conversation stays in Claude Code's own session files. Closing the window quits the app; the list comes back at the next start.
 
 ## Probes
 

@@ -15,6 +15,9 @@ import {
   checkFolder,
   checkImages,
   checkNewThread,
+  checkImport,
+  checkPosition,
+  checkSessionIds,
   checkTaskId,
   checkText,
   checkTitle,
@@ -143,7 +146,12 @@ function registerIpc(): void {
   handle('thread:start', (request: unknown) =>
     threads.create(checkNewThread(request, workspaceIds))
   )
-  handle('thread:open', (threadId: string) => threads.open(threadId))
+  handle('thread:open', (threadId: string, anyway?: unknown) =>
+    threads.open(threadId, anyway === true)
+  )
+  handle('thread:earlier', (threadId: string, before: unknown) =>
+    threads.earlierHistory(threadId, checkPosition(before))
+  )
   handle('thread:close', (threadId: string) => threads.close(threadId))
   handle('thread:send', (threadId: string, text: string, images?: unknown) =>
     threads.send(threadId, text, checkImages(images))
@@ -177,7 +185,14 @@ function registerIpc(): void {
     boardOf(workspaceId).readFile(checkText(folder), checkText(file))
   )
   handle('sessions:list', (dir: string) => threads.listSessions(dir))
-  handle('sessions:history', (dir: string, sessionId: string) => threads.history(dir, sessionId))
+  handle('sessions:unsorted', () => threads.unsorted())
+  handle('sessions:import', (request: unknown) =>
+    threads.importSession(checkImport(request, workspaceIds))
+  )
+  handle('sessions:hide', (sessionIds: unknown) =>
+    threads.hideSessions(checkSessionIds(sessionIds))
+  )
+  handle('sessions:unhide', () => threads.unhideSessions())
 }
 
 /**

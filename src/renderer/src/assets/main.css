@@ -1426,6 +1426,116 @@ details[open] > summary::before {
   background: var(--ink);
 }
 
+/* Unsorted sessions: the ones made in VS Code or a terminal, by folder. */
+
+.sessions {
+  grid-row: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+.sessions .pane-title {
+  gap: 2px;
+}
+
+.sessions-body {
+  padding: 16px 24px 24px;
+  overflow-y: auto;
+  min-height: 0;
+  display: grid;
+  align-content: start;
+  gap: 22px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+.sessions-body > p {
+  margin: 0;
+}
+
+.session-group {
+  max-width: 96ch;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.session-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.session-group-head h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 400;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-group-head .quiet {
+  flex: 1;
+  white-space: nowrap;
+}
+
+.session-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.session-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 0;
+}
+
+.session-item .thread-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-when {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.session-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.session-group-head button,
+.session-actions button,
+.session-more,
+.sessions-hidden button {
+  font-size: 13px;
+  padding: 3px 9px;
+}
+
+.session-more {
+  justify-self: start;
+}
+
+/* The older part of a long conversation, asked for a page at a time. */
+.earlier {
+  justify-self: start;
+  font-size: 13px;
+}
+
 /* Composer */
 
 /* Asked before the first message of a thread that has a task. Rose, like my own
