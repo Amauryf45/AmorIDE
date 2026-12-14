@@ -46,6 +46,7 @@ const send = async (text) => {
 }
 
 try {
+  await page.getByTestId('new-thread-open').click()
   await page.getByTestId('folder-input').fill(workDir)
   await page.getByTestId('new-thread').click()
   await page.getByTestId('composer-input').waitFor()
@@ -99,8 +100,10 @@ try {
   // past sessions. Its past messages must show. No message is sent, so the
   // session file is not written to. The session changed a moment ago, but
   // through this app: it must open without the "changed outside" warning.
+  await page.getByTestId('thread-menu').click()
   await page.getByTestId('close-thread').click()
   await page.getByTestId('thread-row').first().waitFor({ state: 'detached' })
+  await page.getByTestId('new-thread-open').click()
   await page.getByTestId('past-sessions').click()
   await page.getByTestId('show-sessions').click()
   await page.getByTestId('session-row').first().waitFor({ timeout: 15_000 })

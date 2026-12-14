@@ -15,6 +15,7 @@ import {
   checkFolder,
   checkImages,
   checkNewThread,
+  checkColor,
   checkImport,
   checkPosition,
   checkSessionIds,
@@ -172,6 +173,26 @@ function registerIpc(): void {
   handle('thread:link', (threadId: string, taskId: unknown) =>
     threads.link(threadId, checkTaskId(taskId))
   )
+  handle('thread:linkStep', (threadId: string, stepId: unknown) =>
+    threads.linkStep(threadId, checkTaskId(stepId))
+  )
+  handle('tasks:colors', (workspaceId: unknown) =>
+    store.taskColors(checkWorkspace(workspaceId, workspaceIds))
+  )
+  handle('tasks:setColor', (workspaceId: unknown, taskId: unknown, color: unknown) => {
+    const workspace = checkWorkspace(workspaceId, workspaceIds)
+    const task = checkTaskId(taskId)
+    if (task === null) throw new Error('Say which task the colour is for.')
+    store.setTaskColor(workspace, task, checkColor(color))
+    return store.taskColors(workspace)
+  })
+  handle('tasks:openFolder', async (workspaceId: unknown, folder: unknown) => {
+    const path = checkText(folder)
+    if (!boardOf(workspaceId).knows(path))
+      throw new Error('This folder is not a task on the board.')
+    const failed = await shell.openPath(path)
+    if (failed) throw new Error(failed)
+  })
   handle('thread:taskNote', (threadId: string, taskId: unknown) => {
     const answeredFor = checkTaskId(taskId)
     if (answeredFor === null) throw new Error('Say which task the answer is about.')

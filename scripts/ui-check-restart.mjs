@@ -40,6 +40,7 @@ const start = async () => {
 try {
   // First run: a turn long enough to be closed in the middle of.
   let page = await start()
+  await page.getByTestId('new-thread-open').click()
   await page.getByTestId('folder-input').fill(workDir)
   await page.getByTestId('new-thread').click()
   await page

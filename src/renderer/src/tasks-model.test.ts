@@ -248,6 +248,35 @@ describe('what Claude is told about the task of a thread', () => {
   })
 })
 
+describe('a step in the note to Claude and in the threads of a task (R5)', () => {
+  const step: BoardSubtask = {
+    id: 't1.2',
+    title: 'Toggle\nin settings',
+    status: 'todo',
+    file: 'subtasks/t1.2-toggle.md',
+    problems: []
+  }
+  const withStep = task('DEMO-7', 'todo', { title: 'Dark mode', subtasks: [step] })
+
+  it('names the step and its file in the note, on one line', () => {
+    expect(taskNote(withStep, 't1.2').split('\n').at(-1)).toBe(
+      'This thread is about its step t1.2, "Toggle in settings", in subtasks/t1.2-toggle.md.'
+    )
+    // An unknown step, or none, adds nothing.
+    expect(taskNote(withStep, 't9.9')).toBe(taskNote(withStep))
+  })
+
+  it('keeps the threads of one step when asked, all of the task otherwise', () => {
+    const threads = [
+      { ...thread('a', 'idle', 'DEMO-7'), stepId: 't1.2' },
+      { ...thread('b', 'idle', 'DEMO-7'), stepId: null },
+      { ...thread('c', 'idle', 'DEMO-8'), stepId: 't1.2' }
+    ]
+    expect(threadsOf(withStep, threads).map((t) => t.id)).toEqual(['a', 'b'])
+    expect(threadsOf(withStep, threads, 't1.2').map((t) => t.id)).toEqual(['a'])
+  })
+})
+
 describe('the task I am asked about before a message', () => {
   const tasks = [task('DEMO-7', 'in-progress'), task('DEMO-8', 'done')]
 

@@ -133,7 +133,8 @@ describe('subagents and background commands (P6)', () => {
 })
 
 describe('a past session (T3)', () => {
-  it('is listed, and resumes with its history above the new messages', async () => {
+  it('is listed in the new-thread form, and resumes with its history above the new messages', async () => {
+    await w.page.keyboard.press('Meta+n')
     await w.page.getByTestId('past-sessions').click()
     await w.page.getByTestId('show-sessions').click()
     await w.page.getByTestId('session-row').click()
@@ -348,8 +349,10 @@ describe('the message box', () => {
     await w.input.fill('for the second')
     const second = rows.nth((await rows.count()) - 1)
 
+    await w.closeWindow()
     await first.click()
     expect(await w.input.inputValue()).toBe('half a thought for the first thread')
+    await w.closeWindow()
     await second.click()
     expect(await w.input.inputValue()).toBe('for the second')
 
@@ -357,14 +360,67 @@ describe('the message box', () => {
     await w.input.press('Enter')
     await w.page.getByText('You said: for the second').waitFor()
     expect(await w.input.inputValue()).toBe('')
+    await w.closeWindow()
     await first.click()
     expect(await w.input.inputValue()).toBe('half a thought for the first thread')
     expect(await w.messages()).not.toContain('for the second')
+  })
+})
 
-    // The board in front between the two does not lose it either.
-    await w.page.getByTestId('show-board').click()
-    await second.click()
-    await first.click()
-    expect(await w.input.inputValue()).toBe('half a thought for the first thread')
+describe('the thread window', () => {
+  it('closes on Esc, and the thread goes on behind it', async () => {
+    await w.send('scenario: long')
+    await w.page.getByText('Line 5 of a long answer.').waitFor()
+    await w.page.keyboard.press('Escape')
+    await w.page.getByTestId('thread-window').waitFor({ state: 'detached' })
+    // Still working, as the dock says.
+    const row = w.page.getByTestId('thread-row').last()
+    expect(await row.getAttribute('data-state')).toBe('running')
+    await row.click()
+    await w.page.getByTestId('stop').click()
+    await w.waitForState('idle')
+  })
+
+  it('stops the turn on ⌘., in under two seconds (T5)', async () => {
+    await w.send('scenario: long')
+    await w.page.getByText('Line 10 of a long answer.').waitFor()
+    const pressed = Date.now()
+    await w.page.keyboard.press('Meta+.')
+    await w.waitForState('idle')
+    expect(Date.now() - pressed).toBeLessThan(2000)
+    expect(await w.messages()).toContain('You stopped this turn.')
+  })
+
+  it('allows on ⌘↵ and denies on ⌘⌫, while the message box is empty', async () => {
+    await w.send('scenario: approval')
+    await w.page.getByTestId('approval').waitFor()
+    await w.page.keyboard.press('Meta+Enter')
+    await w.page.getByText('I wrote hello.txt.').waitFor()
+    await w.waitForState('idle')
+
+    await w.send('scenario: approval')
+    await w.page.getByTestId('approval').waitFor()
+    // With text in the box, ⌘⌫ keeps its usual meaning and answers nothing.
+    await w.input.fill('a note')
+    await w.input.press('Meta+Backspace')
+    expect(await w.page.getByTestId('approval').count()).toBe(1)
+    await w.input.fill('')
+    await w.input.press('Meta+Backspace')
+    await w.page.getByText('I did not write the file.').waitFor()
+    await w.waitForState('idle')
+  })
+
+  it('is found from the palette (⌘K) by a few letters of its name', async () => {
+    await w.page.getByTestId('rename').click()
+    await w.page.getByTestId('rename-input').fill('Palette target')
+    await w.page.getByTestId('rename-input').press('Enter')
+    await w.closeWindow()
+
+    await w.page.keyboard.press('Meta+k')
+    await w.page.getByTestId('palette-input').fill('palette targ')
+    await w.page.getByTestId('palette-thread').first().waitFor()
+    await w.page.keyboard.press('Enter')
+    await w.page.getByTestId('thread-window').waitFor()
+    expect(await w.page.getByTestId('rename').innerText()).toBe('Palette target')
   })
 })

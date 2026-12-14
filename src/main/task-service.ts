@@ -64,6 +64,11 @@ export class TaskService {
    * frontmatter. The window names a task folder and a file: both must be ones
    * this service read itself, so no other file can be asked for.
    */
+  /** True for the folder of a task on the board: only those may be opened from the window. */
+  knows(folder: string): boolean {
+    return this.current.tasks.some((candidate) => candidate.folder === folder)
+  }
+
   async readFile(folder: string, file: string): Promise<string> {
     const task = this.current.tasks.find((candidate) => candidate.folder === folder)
     const known =

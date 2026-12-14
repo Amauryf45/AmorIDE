@@ -76,6 +76,7 @@ async function untilPlanOrIdle() {
 }
 
 try {
+  await page.getByTestId('new-thread-open').click()
   await page.getByTestId('folder-input').fill(workDir)
   await page.getByTestId('new-thread').click()
   await page.getByTestId('composer-input').waitFor()

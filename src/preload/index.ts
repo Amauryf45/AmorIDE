@@ -33,6 +33,12 @@ const api: AmorApi = {
   },
   renameThread: (threadId, title) => ipcRenderer.invoke('thread:rename', threadId, title),
   linkThread: (threadId, taskId) => ipcRenderer.invoke('thread:link', threadId, taskId),
+  linkStep: (threadId, stepId) => ipcRenderer.invoke('thread:linkStep', threadId, stepId),
+  taskColors: (workspaceId) => ipcRenderer.invoke('tasks:colors', workspaceId),
+  setTaskColor: (workspaceId, taskId, color) =>
+    ipcRenderer.invoke('tasks:setColor', workspaceId, taskId, color),
+  openTaskFolder: (workspaceId, folder) =>
+    ipcRenderer.invoke('tasks:openFolder', workspaceId, folder),
   taskNoteAnswered: (threadId, taskId) => ipcRenderer.invoke('thread:taskNote', threadId, taskId),
   getTaskBoard: (workspaceId) => ipcRenderer.invoke('tasks:get', workspaceId),
   setTasksDir: (workspaceId, dir) => ipcRenderer.invoke('tasks:setDir', workspaceId, dir),

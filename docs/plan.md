@@ -121,6 +121,21 @@ Goal: a real app in its own private repo that Amaury uses for threads and tasks,
 
 Fixtures must be invented. No task content from work goes into this repo.
 
+**Redesign (added 2026-12-14), before the exit day.** The window takes the "crisp colour" design (mockup: https://claude.ai/artifact/HSmtLEzog5YTdUS1d9gVoz, page "Proposal 3 · Crisp colour"; decision of 2026-12-14). The task dashboard becomes the centre, threads move to a dock on the right and open as a floating window.
+
+| #   | Task                                                                                                  | Size |
+| --- | ----------------------------------------------------------------------------------------------------- | ---- |
+| R1  | Zustand store: each part of the window reads only its own data; no visual change                      | M    |
+| R2  | Foundation and shell: Tailwind v4 tokens (light and dark), Geist fonts bundled, Radix; new frame      | M    |
+| R3  | Dashboard: task columns of step blocks, counts, states, thread buttons, closed switch, first run      | L    |
+| R4  | Task view: zoom-open, opaque sheet, steps, plan, start a thread on the task or a step; ⋯ menu, colour | L    |
+| R5  | Data: a thread linked to a step; a colour per task in the app's store; the step named to Claude       | M    |
+| R6  | Thread dock: filter by all, task or step, "Showing" line, show all, needs-you count, ⌘J               | M    |
+| R7  | Thread window: a dialog over the dashboard; conversation, approvals, composer restyled; Esc closes    | L    |
+| R8  | ⌘K palette (cmdk), shortcuts, unsorted sessions restyled, dark and reduced-motion pass, real checks   | L    |
+
+Settled with Amaury on 2026-12-14: Esc closes the thread window and Stop moves to ⌘.; the task's ⋯ menu gets "Open the task folder" and "Copy the task id" in R4, "Hide from the board" later; the palette uses `cmdk`.
+
 Exit: Amaury runs one normal work day of threads in the app.
 
 **Checkpoint B.** Continue to M2, or stop here and keep a "thread and task cockpit" beside VS Code. Also decide the open parity items.
@@ -208,8 +223,7 @@ Settled 2026-12-08: stack (section 2), chat parity split (section 5), M0 budget 
 
 Still open:
 
-1. Tailwind and Zustand: the stack table lists both, the M0 window uses neither. Keep plain CSS and React's reducer, or bring them in during M1?
-2. The lock file (`package-lock.json`) is not committed yet.
+None at the moment. Tailwind and Zustand come in with the redesign (decided 2026-12-14, with Radix). The lock file is committed since task 1.9.
 
 Settled since: the repo is at `~/PersoDev/AmorIDE` (local git only until Amaury asks for a GitHub remote), and the package manager is npm.
 

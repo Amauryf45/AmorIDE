@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   MAX_IMAGE_BASE64,
   MAX_IMAGES,
+  checkColor,
   checkDecision,
   checkFolder,
   checkImages,
@@ -174,7 +175,8 @@ describe('workspaces named by the window', () => {
       title: 'Demo',
       resume: undefined,
       permissionMode: undefined,
-      taskId: null
+      taskId: null,
+      stepId: null
     })
     expect(
       checkNewThread(
@@ -262,5 +264,31 @@ describe('sessions to hide, and a place in a conversation', () => {
     for (const bad of [-1, 1.5, '3', null, Number.NaN]) {
       expect(() => checkPosition(bad)).toThrow('place in the conversation')
     }
+  })
+})
+
+describe('colours and steps sent by the window (R5)', () => {
+  it('takes a colour as # and six hex digits, or null, and refuses anything else', () => {
+    expect(checkColor('#2F5BFF')).toBe('#2f5bff')
+    expect(checkColor(null)).toBeNull()
+    for (const bad of ['2f5bff', '#fff', '#12345g', 'red', 7, undefined, 'url(x)']) {
+      expect(() => checkColor(bad)).toThrow('colour could not be read')
+    }
+  })
+
+  it('keeps the step of a new thread only when it has a task', () => {
+    const known = ['main']
+    expect(
+      checkNewThread(
+        { workspaceId: 'main', cwd: '/w', title: 'T', taskId: 'DEMO-1', stepId: 't1.2' },
+        known
+      ).stepId
+    ).toBe('t1.2')
+    expect(
+      checkNewThread(
+        { workspaceId: 'main', cwd: '/w', title: 'T', taskId: null, stepId: 't1.2' },
+        known
+      ).stepId
+    ).toBeNull()
   })
 })

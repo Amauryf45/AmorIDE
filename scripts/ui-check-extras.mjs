@@ -82,6 +82,7 @@ async function settle(timeout, onTick) {
 }
 
 try {
+  await page.getByTestId('new-thread-open').click()
   await page.getByTestId('folder-input').fill(workDir)
   await page.getByTestId('new-thread').click()
   await page.getByTestId('composer-input').waitFor()
@@ -156,7 +157,9 @@ try {
       nestedCards: document.querySelectorAll('.task-children [data-testid="task-card"]').length,
       sendButtonInsideConversation: (() => {
         const button = document.querySelector('[data-testid="send"]').getBoundingClientRect()
-        const column = document.querySelector('.pane-main').getBoundingClientRect()
+        const column = document
+          .querySelector('[data-testid="thread-window"]')
+          .getBoundingClientRect()
         return button.right <= column.right
       })(),
       cardsWithSteps: cards.filter((card) => card.querySelector('.task-steps')).length,

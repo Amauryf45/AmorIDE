@@ -96,6 +96,7 @@ export class ThreadService {
       state: this.tracker.stateOf(thread.id),
       awake: this.awake.has(thread.id),
       taskId: thread.taskId,
+      stepId: thread.stepId,
       taskNoteFor: thread.taskNoteFor,
       lastActivity: thread.updatedAt
     }
@@ -107,7 +108,7 @@ export class ThreadService {
 
   /** Starts a thread in a workspace. It stays in that workspace for good. */
   async create(request: NewThreadRequest): Promise<string> {
-    const { workspaceId, taskId, ...options } = request
+    const { workspaceId, taskId, stepId, ...options } = request
     const id = randomUUID()
     this.store.addThread({
       id,
@@ -115,7 +116,8 @@ export class ThreadService {
       title: options.title,
       cwd: options.cwd,
       sessionId: options.resume,
-      taskId
+      taskId,
+      stepId
     })
     try {
       await this.backend.start(options, id)
@@ -268,6 +270,12 @@ export class ThreadService {
   link(threadId: string, taskId: string | null): void {
     if (!this.store.thread(threadId)) throw new Error('This thread is no longer in the list.')
     this.store.linkTask(threadId, taskId?.trim() || null)
+  }
+
+  /** Links a thread to a step of its task, or to no step with null. Works on a thread that is asleep. */
+  linkStep(threadId: string, stepId: string | null): void {
+    if (!this.store.thread(threadId)) throw new Error('This thread is no longer in the list.')
+    this.store.linkStep(threadId, stepId)
   }
 
   /** Remembers that I answered, yes or no, whether Claude is told about this task. */

@@ -1,0 +1,90 @@
+import { DropdownMenu } from 'radix-ui'
+import { useShallow } from 'zustand/react/shallow'
+import { switchWorkspace, togglePalette } from './actions'
+import { waitingIn } from './model'
+import { boardOf, useApp } from './store'
+import { DotsIcon, Kbd, SearchIcon } from './ui'
+import { menuContentClass, menuItemClass } from './styles'
+
+/** The brand, the workspaces, the palette and the app's settings. */
+export function TopBar(): React.JSX.Element {
+  const workspaces = useApp((s) => s.workspaces)
+  const workspaceId = useApp((s) => s.workspaceId)
+  // How many threads need me in each workspace: changes rarely, compared as plain numbers.
+  const waiting = useApp(useShallow((s) => s.workspaces.map((w) => waitingIn(s.threads, w.id))))
+  const hasFolder = useApp((s) => boardOf(s).dir !== null)
+
+  return (
+    <header className="flex min-h-14 flex-wrap items-center gap-3.5 border-b border-hair px-6 py-2.5">
+      <span className="text-[15px] font-bold tracking-[-0.02em]">AmorIDE</span>
+      <div
+        role="tablist"
+        aria-label="Workspaces"
+        className="flex rounded-lg border border-hair bg-side p-0.5"
+      >
+        {workspaces.map((workspace, index) => {
+          const selected = workspace.id === workspaceId
+          const count = selected ? 0 : waiting[index]
+          return (
+            <button
+              key={workspace.id}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => switchWorkspace(workspace.id)}
+              data-testid="workspace"
+              data-workspace={workspace.id}
+              className={`flex h-7 items-center gap-1.5 rounded-md px-3.5 text-[12.5px] ${
+                selected ? 'bg-ink font-semibold text-bg' : 'text-quiet hover:text-ink'
+              }`}
+            >
+              {workspace.name}
+              {count > 0 && (
+                <span
+                  title={`${count} ${count === 1 ? 'thread needs' : 'threads need'} you there`}
+                  data-testid="workspace-waiting"
+                  className="inline-flex items-center gap-1 rounded bg-need-soft px-1.5 text-[11px] font-bold text-need-ink"
+                >
+                  <span aria-hidden="true" className="inline-block size-1.5 rotate-45 bg-need" />
+                  {count}
+                </span>
+              )}
+            </button>
+          )
+        })}
+      </div>
+      <span className="flex-1" />
+      <button
+        type="button"
+        onClick={() => togglePalette(true)}
+        data-testid="palette-open"
+        className="flex h-8 min-w-[300px] items-center gap-2.5 rounded-lg border border-hair bg-side px-2.5 text-[12.5px] text-quiet hover:border-mark"
+      >
+        <SearchIcon />
+        <span className="flex-1 text-left">Go to a task, thread or command</span>
+        <Kbd>⌘K</Kbd>
+      </button>
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger
+          aria-label="App settings"
+          data-testid="app-menu"
+          className="grid size-8 place-items-center rounded-lg border border-hair bg-card text-ink hover:border-mark"
+        >
+          <DotsIcon />
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content align="end" sideOffset={6} className={menuContentClass}>
+            <DropdownMenu.Item
+              className={menuItemClass}
+              disabled={!hasFolder}
+              onSelect={() => useApp.setState({ changingFolder: true })}
+              data-testid="change-folder"
+            >
+              Change the tasks folder
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
+    </header>
+  )
+}

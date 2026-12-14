@@ -41,21 +41,22 @@ describe('workspaces (W1)', () => {
     const win = w!
     await threadSaying(win, 'for work')
     expect(await threadTitles(win)).toHaveLength(1)
+    await win.closeWindow()
 
     await tab(win, 'personal').click()
     expect(await threadTitles(win)).toEqual([])
-    // Nothing of the work thread shows: the board of this workspace is in front.
     await win.page.getByTestId('board').waitFor()
-    expect(await win.page.getByText('You said: for work').count()).toBe(0)
 
     await threadSaying(win, 'for me')
     expect(await threadTitles(win)).toHaveLength(1)
+    await win.closeWindow()
 
     await tab(win, 'main').click()
     expect(await threadTitles(win)).toHaveLength(1)
-    // Back in Work, the thread that was in front there is in front again.
+    await win.openThread('New thread in demo')
     await win.page.getByText('You said: for work').waitFor()
     expect(await win.page.getByText('You said: for me').count()).toBe(0)
+    await win.closeWindow()
   })
 
   it('switch in under 300 ms', async () => {
@@ -64,11 +65,12 @@ describe('workspaces (W1)', () => {
       const personal = document.querySelector<HTMLElement>('[data-workspace="personal"]')!
       const started = performance.now()
       personal.click()
-      // Until the conversation of the other workspace is what is on screen.
-      while (!document.querySelector('[data-testid="messages"]')?.textContent?.includes('for me')) {
+      // Until the other workspace is the one in front, and drawn.
+      while (personal.getAttribute('aria-selected') !== 'true') {
         await new Promise((resolve) => requestAnimationFrame(resolve))
         if (performance.now() - started > 3000) break
       }
+      await new Promise((resolve) => requestAnimationFrame(resolve))
       return performance.now() - started
     })
     expect(took).toBeLessThan(300)
@@ -77,24 +79,23 @@ describe('workspaces (W1)', () => {
 
   it('each have their own tasks folder', async () => {
     const win = w!
-    await win.page.getByTestId('show-board').click()
     await win.page.getByTestId('tasks-folder-input').fill(fixtures)
     await win.page.getByTestId('tasks-folder-use').click()
-    await win.page.getByTestId('task-row').first().waitFor()
-    expect(await win.page.getByTestId('task-row').count()).toBe(5)
+    await win.page.getByTestId('task-column').first().waitFor()
+    expect(await win.page.getByTestId('task-column').count()).toBe(5)
 
     await tab(win, 'personal').click()
-    await win.page.getByTestId('show-board').click()
-    expect(await win.page.getByTestId('task-row').count()).toBe(0)
+    expect(await win.page.getByTestId('task-column').count()).toBe(0)
     expect(await win.page.getByTestId('board').innerText()).toContain(
       'Choose the folder your tasks are in'
     )
     // A thread of this workspace is offered no task of the other one.
-    await win.page.getByTestId('thread-row').first().click()
+    await win.openThread('New thread in demo')
     expect(await win.page.getByTestId('task-link').count()).toBe(0)
+    await win.closeWindow()
 
     await tab(win, 'main').click()
-    await win.page.getByTestId('thread-row').first().click()
+    await win.openThread('New thread in demo')
     expect(await win.page.getByTestId('task-link').locator('option').count()).toBeGreaterThan(1)
   })
 
@@ -104,6 +105,7 @@ describe('workspaces (W1)', () => {
     await win.waitForState('waiting')
     // Not on the workspace in front: its threads are in view already.
     expect(await tab(win, 'main').getByTestId('workspace-waiting').count()).toBe(0)
+    await win.closeWindow()
 
     await tab(win, 'personal').click()
     const waiting = tab(win, 'main').getByTestId('workspace-waiting')
@@ -111,8 +113,10 @@ describe('workspaces (W1)', () => {
     expect(await waiting.innerText()).toBe('1')
 
     await tab(win, 'main').click()
+    await win.openThread('New thread in demo')
     await win.page.getByTestId('allow').click()
     await win.waitForState('idle')
+    await win.closeWindow()
     await tab(win, 'personal').click()
     await expect.poll(() => tab(win, 'main').getByTestId('workspace-waiting').count()).toBe(0)
   })
@@ -124,12 +128,13 @@ describe('workspaces (W1)', () => {
     await tab(win, 'personal').waitFor()
     await expect.poll(() => tab(win, 'personal').getAttribute('aria-selected')).toBe('true')
     await expect.poll(() => threadTitles(win)).toHaveLength(1)
-    await win.page.getByTestId('thread-row').first().click()
+    await win.openThread('New thread in demo')
     await win.page.getByText('Resumed here.').waitFor()
+    await win.closeWindow()
 
     await tab(win, 'main').click()
     await expect.poll(() => threadTitles(win)).toHaveLength(1)
-    await win.page.getByTestId('task-row').first().waitFor()
-    expect(await win.page.getByTestId('task-row').count()).toBe(5)
+    await win.page.getByTestId('task-column').first().waitFor()
+    expect(await win.page.getByTestId('task-column').count()).toBe(5)
   })
 })

@@ -60,6 +60,7 @@ describe('a thread that is created', () => {
         state: 'idle',
         awake: true,
         taskId: null,
+        stepId: null,
         taskNoteFor: null,
         lastActivity: expect.any(Number)
       }
@@ -112,6 +113,7 @@ describe('after a restart (T6)', () => {
         state: 'idle',
         awake: false,
         taskId: null,
+        stepId: null,
         taskNoteFor: null,
         lastActivity: expect.any(Number)
       }
@@ -503,5 +505,20 @@ describe('a session that changed a moment ago outside the app', () => {
     clock = Date.now()
     const second = run(store)
     expect((await second.service.open(id)).changedOutside).toBeDefined()
+  })
+})
+
+describe('the step of a thread (R5)', () => {
+  it('is kept from creation, can change while asleep, and comes back after a restart', async () => {
+    const store = new Store(':memory:')
+    const first = run(store)
+    const id = await first.service.create({ ...demo, taskId: 'DEMO-101', stepId: 't1.2' })
+    expect(first.service.list()).toMatchObject([{ id, taskId: 'DEMO-101', stepId: 't1.2' }])
+    first.service.closeAll()
+
+    const second = run(store)
+    second.service.linkStep(id, 't1.3')
+    expect(second.service.list()).toMatchObject([{ id, stepId: 't1.3', awake: false }])
+    expect(() => second.service.linkStep('nope', 't1.1')).toThrow('no longer in the list')
   })
 })

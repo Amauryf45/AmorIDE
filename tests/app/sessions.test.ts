@@ -98,6 +98,7 @@ describe('sessions made in VS Code or a terminal', () => {
   })
 
   it('show a long conversation from its end, and the rest a page at a time up to the first message (T3)', async () => {
+    await w.closeWindow()
     await w.page.getByTestId('show-unsorted').click()
     await sessions()
       .filter({ hasText: 'A very long refactoring' })
@@ -137,6 +138,7 @@ describe('sessions made in VS Code or a terminal', () => {
   })
 
   it('are held back when they changed a moment ago, until I say to open them here', async () => {
+    await w.closeWindow()
     await w.page.getByTestId('show-unsorted').click()
     await sessions()
       .filter({ hasText: 'Still open in the editor' })
@@ -165,13 +167,19 @@ describe('sessions made in VS Code or a terminal', () => {
 
 describe('a past session of the folder', () => {
   it('that is a thread already shows that thread, and does not start a second one', async () => {
+    // The past sessions of a folder are in the new-thread form.
+    await w.closeWindow()
+    await w.page.keyboard.press('Meta+n')
     await w.page.getByTestId('past-sessions').click()
     await w.page.getByTestId('show-sessions').click()
     await w.page.getByTestId('session-row').click()
     await w.page.getByText('What is in this picture?').waitFor()
     const before = await threads().count()
 
-    await w.page.getByTestId('show-board').click()
+    await w.closeWindow()
+    await w.page.keyboard.press('Meta+n')
+    await w.page.getByTestId('past-sessions').click()
+    await w.page.getByTestId('show-sessions').click()
     await w.page.getByTestId('session-row').click()
     await w.page.getByText('What is in this picture?').waitFor()
     expect(await threads().count()).toBe(before)

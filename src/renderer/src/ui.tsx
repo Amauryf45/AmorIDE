@@ -1,0 +1,210 @@
+// Small pieces every screen uses: shortcut keys, state marks, step blocks, buttons.
+
+import type { CSSProperties, ReactNode } from 'react'
+import type { ThreadState } from '../../shared/types'
+import { STATE_LABEL } from './model'
+
+export function Kbd({
+  children,
+  className = ''
+}: {
+  children: ReactNode
+  className?: string
+}): React.JSX.Element {
+  return (
+    <kbd
+      className={`rounded-[5px] border border-hair bg-card px-1.5 font-mono text-[11px] font-normal leading-[18px] text-quiet ${className}`}
+    >
+      {children}
+    </kbd>
+  )
+}
+
+/**
+ * The mark of a thread's state. Never colour alone: each state has its own
+ * shape, and the word goes beside it wherever there is room.
+ */
+export function StateGlyph({
+  state,
+  size = 9
+}: {
+  state: ThreadState
+  size?: number
+}): React.JSX.Element {
+  const box: CSSProperties = { width: size, height: size, flex: 'none', display: 'inline-block' }
+  switch (state) {
+    case 'waiting':
+      return (
+        <span
+          aria-hidden="true"
+          style={{ ...box, background: 'var(--need)', transform: 'rotate(45deg) scale(.85)' }}
+        />
+      )
+    case 'running':
+      return (
+        <span
+          aria-hidden="true"
+          className="anim-pulse"
+          style={{ ...box, borderRadius: '50%', background: 'var(--ink)' }}
+        />
+      )
+    case 'background':
+      return (
+        <span
+          aria-hidden="true"
+          style={{
+            ...box,
+            borderRadius: '50%',
+            border: '2px solid var(--ink)',
+            boxSizing: 'border-box'
+          }}
+        />
+      )
+    case 'idle':
+      return (
+        <span
+          aria-hidden="true"
+          style={{
+            ...box,
+            borderRadius: '50%',
+            border: '2px solid var(--idle)',
+            boxSizing: 'border-box'
+          }}
+        />
+      )
+    case 'interrupted':
+      return (
+        <span
+          aria-hidden="true"
+          style={{
+            ...box,
+            borderLeft: '3px solid var(--idle)',
+            borderRight: '3px solid var(--idle)',
+            boxSizing: 'border-box',
+            width: size - 1
+          }}
+        />
+      )
+    case 'error':
+      return (
+        <span
+          aria-hidden="true"
+          style={{
+            ...box,
+            width: size + 1,
+            background: 'var(--err)',
+            clipPath: 'polygon(50% 0, 100% 100%, 0 100%)'
+          }}
+        />
+      )
+  }
+}
+
+/** The state of a thread with its word: "Needs you" stands out, the rest stays quiet. */
+export function StateTag({
+  state,
+  className = ''
+}: {
+  state: ThreadState
+  className?: string
+}): React.JSX.Element {
+  const need = state === 'waiting'
+  return (
+    <span
+      className={`inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] font-semibold ${
+        need ? 'bg-need-soft text-need-ink' : 'border border-hair text-ink'
+      } ${className}`}
+      data-state={state}
+      data-testid="thread-state"
+    >
+      <StateGlyph state={state} />
+      {STATE_LABEL[state]}
+    </span>
+  )
+}
+
+/** The small square of a task's colour. Empty for a thread with no task. */
+export function Swatch({
+  color,
+  size = 10,
+  className = ''
+}: {
+  color?: string
+  size?: number
+  className?: string
+}): React.JSX.Element {
+  return (
+    <span
+      aria-hidden="true"
+      className={`inline-block flex-none rounded-[3px] ${className}`}
+      style={{
+        width: size,
+        height: size,
+        boxSizing: 'border-box',
+        ...(color ? { background: color } : { border: '1.5px solid var(--idle)' })
+      }}
+    />
+  )
+}
+
+export function PlusIcon({ size = 13 }: { size?: number }): React.JSX.Element {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.4"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  )
+}
+
+export function DotsIcon(): React.JSX.Element {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <circle cx="5" cy="12" r="1.8" />
+      <circle cx="12" cy="12" r="1.8" />
+      <circle cx="19" cy="12" r="1.8" />
+    </svg>
+  )
+}
+
+export function SearchIcon(): React.JSX.Element {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.5-3.5" />
+    </svg>
+  )
+}
+
+export function BackIcon(): React.JSX.Element {
+  return (
+    <svg
+      width="13"
+      height="13"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <path d="M15 6l-6 6 6 6" />
+    </svg>
+  )
+}

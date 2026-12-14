@@ -139,10 +139,13 @@ export function checkNewThread(request: unknown, workspaces: readonly string[]):
     workspaces
   )
   const taskId = (request as { taskId?: unknown }).taskId
+  const stepId = (request as { stepId?: unknown }).stepId
+  const task = taskId === undefined ? null : checkTaskId(taskId)
   return {
     ...checkStartOptions(request),
     workspaceId,
-    taskId: taskId === undefined ? null : checkTaskId(taskId)
+    taskId: task,
+    stepId: task === null || stepId === undefined ? null : checkTaskId(stepId)
   }
 }
 
@@ -180,6 +183,15 @@ export function checkPosition(value: unknown): number {
     throw new Error('This place in the conversation could not be read.')
   }
   return value
+}
+
+/** A colour as the window sends it: "#" and six hex digits, or null for the task's default. */
+export function checkColor(value: unknown): string | null {
+  if (value === null) return null
+  if (typeof value !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(value)) {
+    throw new Error('This colour could not be read.')
+  }
+  return value.toLowerCase()
 }
 
 /** The name of a thread: trimmed, and cut when it is far too long. */

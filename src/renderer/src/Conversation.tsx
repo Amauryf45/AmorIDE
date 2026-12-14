@@ -1,7 +1,11 @@
-import type { Ref } from 'react'
-import { runningTasks, toolSummary, type Item, type SessionFacts, type ThreadView } from './model'
+import { memo, useEffect, useLayoutEffect, useRef } from 'react'
+import { useShallow } from 'zustand/react/shallow'
+import { earlierHistory, wakeThread } from './actions'
+import { runningTasks, toolSummary, type Item, type SessionFacts } from './model'
 import { Prose } from './Prose'
 import { changedAgo } from './sessions-model'
+import { useApp } from './store'
+import { buttonClass } from './styles'
 
 function ToolRow({
   item,
@@ -12,15 +16,17 @@ function ToolRow({
 }): React.JSX.Element {
   const summary = toolSummary(item.input, cwd)
   return (
-    <details className="tool">
-      <summary>
-        <span className="tool-name">
+    <details className="tool group text-[12.5px] text-quiet">
+      <summary className="inline-flex max-w-full items-center gap-1.5 rounded-[5px] border border-hair px-2 py-[3px] hover:border-mark">
+        <span className="tool-name font-semibold text-ink">
           {item.fromSubagent ? 'Subagent · ' : ''}
           {item.name}
         </span>
-        {summary && <span className="tool-summary">{summary}</span>}
+        {summary && <span className="tool-summary truncate font-mono">{summary}</span>}
       </summary>
-      <pre>{JSON.stringify(item.input, null, 2)}</pre>
+      <pre className="mt-1.5 max-h-72 overflow-auto rounded-lg border border-hair bg-track p-3 font-mono text-[12px] text-ink">
+        {JSON.stringify(item.input, null, 2)}
+      </pre>
     </details>
   )
 }
@@ -31,19 +37,19 @@ function SessionRow({ facts }: { facts: SessionFacts }): React.JSX.Element {
       ? 'None listed when the session started'
       : facts.mcpServers.map((s) => `${s.name} (${s.status})`).join(', ')
   return (
-    <details className="session">
+    <details className="session text-[12px] text-quiet">
       <summary>Session started with {facts.model}</summary>
-      <dl>
+      <dl className="mt-1.5 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
         <dt>Session</dt>
-        <dd className="mono">{facts.sessionId}</dd>
+        <dd className="m-0 font-mono">{facts.sessionId}</dd>
         <dt>Claude Code</dt>
-        <dd>{facts.claudeCodeVersion}</dd>
+        <dd className="m-0">{facts.claudeCodeVersion}</dd>
         <dt>Loaded</dt>
-        <dd>
+        <dd className="m-0">
           {facts.tools} tools, {facts.skills} skills, {facts.slashCommands} slash commands
         </dd>
         <dt>MCP servers</dt>
-        <dd>{servers}</dd>
+        <dd className="m-0">{servers}</dd>
       </dl>
     </details>
   )
@@ -51,23 +57,31 @@ function SessionRow({ facts }: { facts: SessionFacts }): React.JSX.Element {
 
 function UserTurn({ item }: { item: Extract<Item, { kind: 'user' }> }): React.JSX.Element {
   return (
-    <div className="turn-user">
+    <div className="turn-user max-w-[62ch] self-end whitespace-pre-wrap rounded-[10px] bg-track px-3.5 py-2.5 text-[15px] leading-[1.55] [overflow-wrap:anywhere]">
       {item.note && (
-        <div className="turn-note" data-testid="task-note">
-          <span className="turn-note-label">Added for Claude</span>
+        <div
+          className="turn-note mb-2 border-b border-hair pb-2 text-[13px] text-quiet"
+          data-testid="task-note"
+        >
+          <span className="block text-[12px] font-semibold">Added for Claude</span>
           {item.note}
         </div>
       )}
       {item.images.length > 0 && (
-        <div className="turn-images">
+        <div className="turn-images mb-2 flex flex-wrap gap-2">
           {item.images.map((src, index) => (
-            <img key={index} src={src} alt={`Image ${index + 1} sent with this message`} />
+            <img
+              key={index}
+              src={src}
+              alt={`Image ${index + 1} sent with this message`}
+              className="max-h-40 rounded-md border border-hair"
+            />
           ))}
         </div>
       )}
       {item.text}
       {item.pastImages > 0 && (
-        <div className="quiet">
+        <div className="text-[12.5px] text-quiet">
           {item.pastImages} {item.pastImages === 1 ? 'image' : 'images'} sent with this message
         </div>
       )}
@@ -75,40 +89,87 @@ function UserTurn({ item }: { item: Extract<Item, { kind: 'user' }> }): React.JS
   )
 }
 
-/** What a thread kept from an earlier run shows before it is open. */
-function Asleep({
-  thread,
-  now,
-  openError,
-  onOpen
+/** The past messages. They do not change while a reply streams, so they are not drawn again. */
+const Items = memo(function Items({
+  items,
+  cwd
 }: {
-  thread: ThreadView
-  now: number
-  openError?: string
-  onOpen: (anyway: boolean) => void
+  items: Item[]
+  cwd: string
 }): React.JSX.Element {
-  if (openError) {
+  return (
+    <>
+      {items.map((item, index) => {
+        switch (item.kind) {
+          case 'user':
+            return <UserTurn key={index} item={item} />
+          case 'assistant':
+            return <Prose key={index} text={item.text} />
+          case 'tool':
+            return <ToolRow key={index} item={item} cwd={cwd} />
+          case 'session':
+            return <SessionRow key={index} facts={item.facts} />
+          case 'note':
+            return (
+              <p
+                key={index}
+                className={`note m-0 text-[13px] ${item.tone === 'error' ? 'text-err' : 'text-quiet'}`}
+              >
+                {item.text}
+              </p>
+            )
+        }
+      })}
+    </>
+  )
+})
+
+/** The reply being written. The only part that changes with each streamed word. */
+function Streaming({ id }: { id: string }): React.JSX.Element | null {
+  const text = useApp((s) => s.threads.find((t) => t.id === id)?.streaming ?? '')
+  return text ? <Prose text={text} /> : null
+}
+
+/** What a thread kept from an earlier run shows before it is open. */
+function Asleep({ id }: { id: string }): React.JSX.Element {
+  const t = useApp(
+    useShallow((s) => {
+      const thread = s.threads.find((x) => x.id === id)
+      return {
+        state: thread?.state,
+        changedOutside: thread?.changedOutside,
+        error: s.openErrors[id]
+      }
+    })
+  )
+  const now = useApp((s) => s.now)
+  const box = 'asleep flex max-w-[56ch] flex-col items-start gap-3 text-[14px]'
+  if (t.error) {
     return (
-      <div className="asleep" data-testid="asleep">
-        <p className="note error">This thread could not be opened: {openError}</p>
-        <button type="button" onClick={() => onOpen(false)}>
+      <div className={box} data-testid="asleep">
+        <p className="m-0 text-err">This thread could not be opened: {t.error}</p>
+        <button
+          type="button"
+          className={buttonClass()}
+          onClick={() => void wakeThread(id, t.state === 'interrupted')}
+        >
           Try again
         </button>
       </div>
     )
   }
-  if (thread.changedOutside !== undefined) {
+  if (t.changedOutside !== undefined) {
     return (
-      <div className="asleep" data-testid="asleep">
-        <p data-testid="changed-outside">
-          This session changed {changedAgo(thread.changedOutside, now)} in VS Code or a terminal,
-          and may still be open there. Used in two places at once, a session can mix its messages.
-          Close it there first.
+      <div className={box} data-testid="asleep">
+        <p className="m-0" data-testid="changed-outside">
+          This session changed {changedAgo(t.changedOutside, now)} in VS Code or a terminal, and may
+          still be open there. Used in two places at once, a session can mix its messages. Close it
+          there first.
         </p>
         <button
           type="button"
-          className="primary"
-          onClick={() => onOpen(true)}
+          className={buttonClass('primary')}
+          onClick={() => void wakeThread(id, t.state === 'interrupted', true)}
           data-testid="open-anyway"
         >
           Open it here
@@ -116,17 +177,17 @@ function Asleep({
       </div>
     )
   }
-  if (thread.state === 'interrupted') {
+  if (t.state === 'interrupted') {
     return (
-      <div className="asleep" data-testid="asleep">
-        <p>
+      <div className={box} data-testid="asleep">
+        <p className="m-0">
           AmorIDE was closed while this thread was working. Resume opens it with its messages.
           Nothing is sent to Claude until you write.
         </p>
         <button
           type="button"
-          className="primary"
-          onClick={() => onOpen(false)}
+          className={buttonClass('primary')}
+          onClick={() => void wakeThread(id, true)}
           data-testid="resume"
         >
           Resume
@@ -135,78 +196,110 @@ function Asleep({
     )
   }
   return (
-    <div className="asleep" data-testid="asleep">
-      <p className="quiet">Opening this thread.</p>
+    <div className={box} data-testid="asleep">
+      <p className="m-0 text-quiet">Opening this thread.</p>
     </div>
   )
 }
 
-interface ConversationProps {
-  thread: ThreadView
-  now: number
-  /** Why the thread could not be opened, when it could not. */
-  openError?: string
-  /** Opens a thread kept from an earlier run. `anyway`: its session changed outside, open it all the same. */
-  onOpen: (anyway: boolean) => void
-  onEarlier: () => void
-  streamRef: Ref<HTMLDivElement>
-  onScroll: () => void
-}
-
 /** The messages of a thread, and what it is doing right now. */
-export function Conversation({
-  thread,
-  now,
-  openError,
-  onOpen,
-  onEarlier,
-  streamRef,
-  onScroll
-}: ConversationProps): React.JSX.Element {
+export function Conversation({ id }: { id: string }): React.JSX.Element {
+  const t = useApp(
+    useShallow((s) => {
+      const thread = s.threads.find((x) => x.id === id)!
+      return {
+        items: thread.items,
+        cwd: thread.cwd,
+        loaded: thread.loaded,
+        earlier: thread.earlier,
+        state: thread.state,
+        streaming: thread.streaming !== '',
+        approvals: thread.approvals.length,
+        alongside: runningTasks(thread).length
+      }
+    })
+  )
+  const ref = useRef<HTMLDivElement>(null)
+  const columnRef = useRef<HTMLDivElement>(null)
+  const stick = useRef(true)
+  const heightBefore = useRef<number | undefined>(undefined)
+  const lastKind = t.items.at(-1)?.kind
+
+  // After my own message, follow the conversation again.
+  useEffect(() => {
+    if (lastKind !== 'user') return
+    stick.current = true
+    if (ref.current) ref.current.scrollTop = ref.current.scrollHeight
+  }, [lastKind, t.items.length])
+
+  // Follow new output while the reader is at the bottom. Watching the size of
+  // the content catches a streamed word without re-rendering this component.
+  useEffect(() => {
+    const el = ref.current
+    const column = columnRef.current
+    if (!el || !column) return
+    const follow = (): void => {
+      if (stick.current && heightBefore.current === undefined) el.scrollTop = el.scrollHeight
+    }
+    follow()
+    const observer = new ResizeObserver(follow)
+    observer.observe(column)
+    return () => observer.disconnect()
+  }, [])
+
+  // Messages put above the others push them down: the view moves by as much.
+  useLayoutEffect(() => {
+    const el = ref.current
+    const before = heightBefore.current
+    if (!el || before === undefined) return
+    heightBefore.current = undefined
+    el.scrollTop += el.scrollHeight - before
+  }, [t.earlier])
+
+  const showEarlier = async (): Promise<void> => {
+    const history = await earlierHistory(id, t.earlier)
+    if (!history) return
+    heightBefore.current = ref.current?.scrollHeight
+    useApp.getState().dispatch({ type: 'earlier', id, history })
+  }
+
   return (
-    <div className="stream" ref={streamRef} onScroll={onScroll} data-testid="messages">
-      <div className="column">
-        {!thread.loaded && (
-          <Asleep thread={thread} now={now} openError={openError} onOpen={onOpen} />
-        )}
-        {thread.loaded && thread.earlier > 0 && (
-          <button type="button" className="earlier" onClick={onEarlier} data-testid="show-earlier">
-            Show earlier messages ({thread.earlier} more)
+    <div
+      ref={ref}
+      onScroll={() => {
+        const el = ref.current
+        if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+      }}
+      data-testid="messages"
+      className="min-h-0 flex-1 overflow-y-auto px-7 pb-2 pt-5"
+    >
+      <div ref={columnRef} className="column mx-auto flex max-w-[780px] flex-col gap-3.5">
+        {!t.loaded && <Asleep id={id} />}
+        {t.loaded && t.earlier > 0 && (
+          <button
+            type="button"
+            onClick={() => void showEarlier()}
+            data-testid="show-earlier"
+            className={`${buttonClass('secondary', 'sm')} self-start`}
+          >
+            Show earlier messages ({t.earlier} more)
           </button>
         )}
-        {thread.loaded && thread.items.length === 0 && !thread.streaming && (
-          <p className="quiet">Write the first message below.</p>
+        {t.loaded && t.items.length === 0 && !t.streaming && (
+          <p className="m-0 text-quiet">Write the first message below.</p>
         )}
-        {thread.items.map((item, index) => {
-          switch (item.kind) {
-            case 'user':
-              return <UserTurn key={index} item={item} />
-            case 'assistant':
-              return <Prose key={index} text={item.text} />
-            case 'tool':
-              return <ToolRow key={index} item={item} cwd={thread.cwd} />
-            case 'session':
-              return <SessionRow key={index} facts={item.facts} />
-            case 'note':
-              return (
-                <p key={index} className={item.tone === 'error' ? 'note error' : 'note'}>
-                  {item.text}
-                </p>
-              )
-          }
-        })}
-        {thread.streaming && <Prose text={thread.streaming} />}
-        {thread.state === 'running' && !thread.streaming && (
-          <p className="working">
-            <span className="pulse" aria-hidden="true" />
+        <Items items={t.items} cwd={t.cwd} />
+        <Streaming id={id} />
+        {t.state === 'running' && !t.streaming && t.approvals === 0 && (
+          <p className="working m-0 flex items-center gap-2 text-[14px] text-quiet">
+            <span aria-hidden="true" className="anim-pulse size-2 rounded-full bg-ink" />
             Claude is working
           </p>
         )}
-        {thread.state === 'background' && (
-          <p className="working">
-            <span className="pulse" aria-hidden="true" />
-            Waiting for {runningTasks(thread).length} to finish alongside. The thread continues by
-            itself.
+        {t.state === 'background' && (
+          <p className="working m-0 flex items-center gap-2 text-[14px] text-quiet">
+            <span aria-hidden="true" className="anim-pulse size-2 rounded-full bg-ink" />
+            Waiting for {t.alongside} to finish alongside. The thread continues by itself.
           </p>
         )}
       </div>

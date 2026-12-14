@@ -39,6 +39,7 @@ describe('threads', () => {
       ...demo,
       sessionId: null,
       taskId: null,
+      stepId: null,
       taskNoteFor: null,
       lastState: 'idle',
       createdAt: 1000,
@@ -156,7 +157,8 @@ describe('a store file', () => {
       'last_state',
       'created_at',
       'updated_at',
-      'task_note_for'
+      'task_note_for',
+      'step_id'
     ])
     // What is kept about sessions is ids and times, nothing of what was said in them.
     const kept = new DatabaseSync(path)
@@ -272,5 +274,42 @@ describe('what is remembered about sessions', () => {
     // A session that was only hidden was never used.
     store.hideSessions(['s2'])
     expect(store.sessionSeen('s2')).toBeNull()
+  })
+})
+
+describe('steps and colours (R5)', () => {
+  it('keep the step of a thread, drop it when the task changes, and refuse a step without a task', () => {
+    const store = memoryStore()
+    store.addThread({ ...demo, taskId: 'task-42', stepId: 't1.2' })
+    expect(store.thread('t1')?.stepId).toBe('t1.2')
+    store.linkStep('t1', 't1.3')
+    expect(store.thread('t1')?.stepId).toBe('t1.3')
+    // Linked again to the same task: the step stays.
+    store.linkTask('t1', 'task-42')
+    expect(store.thread('t1')?.stepId).toBe('t1.3')
+    store.linkTask('t1', 'task-43')
+    expect(store.thread('t1')).toMatchObject({ taskId: 'task-43', stepId: null })
+    store.linkTask('t1', null)
+    expect(() => store.linkStep('t1', 't1.1')).toThrow('Link the thread to a task')
+    // A step given without a task is not kept.
+    store.addThread({ ...demo, id: 't2', stepId: 't1.2' })
+    expect(store.thread('t2')?.stepId).toBeNull()
+  })
+
+  it('keep a colour per task and workspace, across a restart, and forget it on null', () => {
+    const path = storeFile()
+    const first = new Store(path)
+    expect(first.taskColors(WORK.id)).toEqual({})
+    first.setTaskColor(WORK.id, 'DEMO-1', '#2f5bff')
+    first.setTaskColor(WORK.id, 'DEMO-1', '#00a88f')
+    first.setTaskColor(PERSONAL.id, 'DEMO-1', '#f0308a')
+    first.close()
+
+    const second = new Store(path)
+    expect(second.taskColors(WORK.id)).toEqual({ 'DEMO-1': '#00a88f' })
+    expect(second.taskColors(PERSONAL.id)).toEqual({ 'DEMO-1': '#f0308a' })
+    second.setTaskColor(WORK.id, 'DEMO-1', null)
+    expect(second.taskColors(WORK.id)).toEqual({})
+    second.close()
   })
 })

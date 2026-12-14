@@ -56,10 +56,18 @@ export interface LinkedThread {
   title: string
   state: ThreadState
   taskId: string | null
+  stepId?: string | null
 }
 
-export function threadsOf<T extends LinkedThread>(task: BoardTask, threads: T[]): T[] {
-  return threads.filter((thread) => thread.taskId === task.id)
+/** The threads of a task, or of one of its steps when `stepId` is given. */
+export function threadsOf<T extends LinkedThread>(
+  task: BoardTask,
+  threads: T[],
+  stepId: string | null = null
+): T[] {
+  return threads.filter(
+    (thread) => thread.taskId === task.id && (stepId === null || thread.stepId === stepId)
+  )
 }
 
 /** The states of threads, the one that most needs a look first. */
@@ -114,7 +122,7 @@ export function taskToTell(
  * What Claude is told about a thread's task: which task, and where its files
  * are. Facts only. It asks Claude for nothing.
  */
-export function taskNote(task: BoardTask): string {
+export function taskNote(task: BoardTask, stepId: string | null = null): string {
   const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
   const title = oneLine(task.title)
   // A title that already carries the id does not need it said twice.
@@ -125,6 +133,11 @@ export function taskNote(task: BoardTask): string {
   ]
   if (task.entryFile) lines.push(`Its plan is ${task.entryFile}.`)
   if (task.subtasks.length > 0) lines.push('Its subtasks are in subtasks/.')
+  const step = stepId === null ? undefined : task.subtasks.find((s) => s.id === stepId)
+  if (step)
+    lines.push(
+      `This thread is about its step ${step.id}, "${oneLine(step.title)}", in ${step.file}.`
+    )
   return lines.join('\n')
 }
 

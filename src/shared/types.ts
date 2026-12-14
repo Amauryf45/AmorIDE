@@ -151,6 +151,8 @@ export interface NewThreadRequest extends StartThreadOptions {
   workspaceId: string
   /** The task the thread is about, by the task's id. Null or left out for no task. */
   taskId?: string | null
+  /** The step (subtask) of that task, by its id. Ignored without a task. */
+  stepId?: string | null
 }
 
 export type AssistantBlock =
@@ -208,6 +210,8 @@ export interface ThreadSummary {
   awake: boolean
   /** The task this thread is about, by the task's id. Null for no task. */
   taskId: string | null
+  /** The step of that task the thread is about, by the step's id. Null for the whole task. */
+  stepId: string | null
   /**
    * The task I was last asked about telling Claude, whatever I answered. Null
    * when I was never asked in this thread.
@@ -340,6 +344,18 @@ export interface AmorApi {
   renameThread(threadId: string, title: string): Promise<void>
   /** Links a thread to a task by the task's id, or removes the link with null. */
   linkThread(threadId: string, taskId: string | null): Promise<void>
+  /** Links a thread to a step of its task by the step's id, or to the whole task with null. */
+  linkStep(threadId: string, stepId: string | null): Promise<void>
+  /** The colours I gave the tasks of a workspace, by task id. Tasks not in it have their default. */
+  taskColors(workspaceId: string): Promise<Record<string, string>>
+  /** Gives a task a colour ("#rrggbb"), or its default back with null. Returns all the colours. */
+  setTaskColor(
+    workspaceId: string,
+    taskId: string,
+    color: string | null
+  ): Promise<Record<string, string>>
+  /** Opens the folder of a task on the board in Finder. */
+  openTaskFolder(workspaceId: string, folder: string): Promise<void>
   /**
    * Remembers that I answered, yes or no, whether Claude is told about this
    * task in this thread, so that the question is asked once.

@@ -18,6 +18,8 @@ export interface StoredThread {
   sessionId: string | null
   /** The task this thread is about, when one was chosen. */
   taskId: string | null
+  /** The step (subtask) of that task the thread is about, by the step's id. */
+  stepId: string | null
   /**
    * The task I was last asked about telling Claude, whatever I answered. While
    * it is the linked task, the question is not asked again.
@@ -76,6 +78,14 @@ const MIGRATIONS: string[] = [
      session_id TEXT PRIMARY KEY,
      hidden_at INTEGER,
      seen_at INTEGER
+   ) STRICT;`,
+  // The step of its task a thread is about, and the colour I gave a task.
+  `ALTER TABLE threads ADD COLUMN step_id TEXT;
+   CREATE TABLE task_colors (
+     workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+     task_id TEXT NOT NULL,
+     color TEXT NOT NULL,
+     PRIMARY KEY (workspace_id, task_id)
    ) STRICT;`
 ]
 
@@ -86,6 +96,7 @@ interface ThreadRow {
   cwd: string
   session_id: string | null
   task_id: string | null
+  step_id: string | null
   task_note_for: string | null
   last_state: string
   created_at: number
@@ -100,6 +111,7 @@ function fromRow(row: ThreadRow): StoredThread {
     cwd: row.cwd,
     sessionId: row.session_id,
     taskId: row.task_id,
+    stepId: row.step_id,
     taskNoteFor: row.task_note_for,
     lastState: row.last_state as ThreadState,
     createdAt: row.created_at,
@@ -198,14 +210,15 @@ export class Store {
     cwd: string
     sessionId?: string
     taskId?: string | null
+    stepId?: string | null
     /** When it last did something, for a session made earlier somewhere else. Left out: now. */
     lastActivity?: number
   }): StoredThread {
     const at = this.now()
     this.db
       .prepare(
-        `INSERT INTO threads (id, workspace_id, title, cwd, session_id, task_id, last_state, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'idle', ?, ?)`
+        `INSERT INTO threads (id, workspace_id, title, cwd, session_id, task_id, step_id, last_state, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'idle', ?, ?)`
       )
       .run(
         thread.id,
@@ -214,6 +227,7 @@ export class Store {
         thread.cwd,
         thread.sessionId ?? null,
         thread.taskId ?? null,
+        thread.taskId ? (thread.stepId ?? null) : null,
         at,
         thread.lastActivity ?? at
       )
@@ -240,11 +254,51 @@ export class Store {
       .run(title, this.now(), id)
   }
 
-  /** Links the thread to a task, or removes the link with null. */
+  /** Links the thread to a task, or removes the link with null. A step of the task before is dropped. */
   linkTask(id: string, taskId: string | null): void {
     this.db
-      .prepare('UPDATE threads SET task_id = ?, updated_at = ? WHERE id = ?')
-      .run(taskId, this.now(), id)
+      .prepare(
+        `UPDATE threads SET task_id = ?, updated_at = ?,
+           step_id = CASE WHEN task_id IS ? THEN step_id ELSE NULL END
+         WHERE id = ?`
+      )
+      .run(taskId, this.now(), taskId, id)
+  }
+
+  /** Links the thread to a step of its task, or to no step with null. Refused without a task. */
+  linkStep(id: string, stepId: string | null): void {
+    const thread = this.thread(id)
+    if (!thread) return
+    if (stepId !== null && thread.taskId === null) {
+      throw new Error('Link the thread to a task before choosing a step.')
+    }
+    this.db
+      .prepare('UPDATE threads SET step_id = ?, updated_at = ? WHERE id = ?')
+      .run(stepId, this.now(), id)
+  }
+
+  /** The colours I gave the tasks of a workspace, by task id. A task not in it has its default. */
+  taskColors(workspaceId: string): Record<string, string> {
+    const rows = this.db
+      .prepare('SELECT task_id, color FROM task_colors WHERE workspace_id = ?')
+      .all(workspaceId) as { task_id: string; color: string }[]
+    return Object.fromEntries(rows.map((row) => [row.task_id, row.color]))
+  }
+
+  /** Gives a task a colour, or takes it back to its default with null. */
+  setTaskColor(workspaceId: string, taskId: string, color: string | null): void {
+    if (color === null) {
+      this.db
+        .prepare('DELETE FROM task_colors WHERE workspace_id = ? AND task_id = ?')
+        .run(workspaceId, taskId)
+      return
+    }
+    this.db
+      .prepare(
+        `INSERT INTO task_colors (workspace_id, task_id, color) VALUES (?, ?, ?)
+         ON CONFLICT (workspace_id, task_id) DO UPDATE SET color = excluded.color`
+      )
+      .run(workspaceId, taskId, color)
   }
 
   /**

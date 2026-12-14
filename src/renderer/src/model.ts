@@ -81,6 +81,8 @@ export interface ThreadView {
   state: ThreadState
   /** The task this thread is about, by the task's id. */
   taskId: string | null
+  /** The step (subtask) of that task, by the step's id. Null for the whole task. */
+  stepId: string | null
   /** The task I was last asked about telling Claude, whatever I answered. */
   taskNoteFor: string | null
   /** When something last happened in the thread, in milliseconds since 1970. */
@@ -119,6 +121,7 @@ export type Action =
       cwd: string
       title: string
       taskId?: string | null
+      stepId?: string | null
       /** When it was created. */
       at?: number
     }
@@ -128,7 +131,9 @@ export type Action =
   /** A thread kept from an earlier run was opened and never had a turn. */
   | { type: 'opened'; id: string }
   | { type: 'removed'; id: string }
+  /** Linked to another task, or to none. The step of the task before is dropped. */
   | { type: 'linked'; id: string; taskId: string | null }
+  | { type: 'stepLinked'; id: string; stepId: string | null }
   /** I answered, yes or no, whether Claude is told about this task. */
   | { type: 'taskNoteAnswered'; id: string; taskId: string }
   /** `note` is what the app added before the text to tell Claude about the task. */
@@ -559,6 +564,7 @@ function emptyThread(
     | 'title'
     | 'state'
     | 'taskId'
+    | 'stepId'
     | 'taskNoteFor'
     | 'loaded'
     | 'lastActivity'
@@ -596,6 +602,7 @@ export function reducer(threads: ThreadView[], action: Action): ThreadView[] {
           title: action.title,
           state: 'idle',
           taskId: action.taskId ?? null,
+          stepId: action.taskId ? (action.stepId ?? null) : null,
           taskNoteFor: null,
           loaded: true,
           lastActivity: action.at ?? 0
@@ -616,6 +623,7 @@ export function reducer(threads: ThreadView[], action: Action): ThreadView[] {
             title: summary.title,
             state: summary.state,
             taskId: summary.taskId,
+            stepId: summary.stepId,
             taskNoteFor: summary.taskNoteFor,
             loaded: false,
             lastActivity: summary.lastActivity
@@ -628,7 +636,11 @@ export function reducer(threads: ThreadView[], action: Action): ThreadView[] {
     case 'removed':
       return threads.filter((thread) => thread.id !== action.id)
     case 'linked':
-      return update(threads, action.id, (t) => ({ ...t, taskId: action.taskId }))
+      return update(threads, action.id, (t) =>
+        t.taskId === action.taskId ? t : { ...t, taskId: action.taskId, stepId: null }
+      )
+    case 'stepLinked':
+      return update(threads, action.id, (t) => ({ ...t, stepId: action.stepId }))
     case 'taskNoteAnswered':
       return update(threads, action.id, (t) => ({ ...t, taskNoteFor: action.taskId }))
     case 'userMessage':

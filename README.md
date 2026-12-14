@@ -20,7 +20,9 @@ Threads run through the Claude Agent SDK, which starts Claude Code as a subproce
 - `src/renderer/` is the UI. It is sandboxed and has no Node access. `model.ts` holds what the window knows about each thread and how events change it; `TaskPanel.tsx` shows subagents and background commands; `SlashMenu.tsx` is the list that opens when a message starts with `/`.
 - `src/shared/` holds the types that cross between them.
 
-In `src/renderer/src/`, `App.tsx` holds what the window knows and talks to the main process. What it shows is in its own files: `ThreadList.tsx` and `NewThread.tsx` on the left; `ThreadHeader.tsx`, `Conversation.tsx` and `Composer.tsx` for a thread; `TaskBoard.tsx` for the board; `Sessions.tsx` for the sessions started in VS Code or a terminal that are in no workspace yet.
+The window (redesigned 2026-12-14): the task dashboard in the centre, one column of step blocks per task; a task opens on its own sheet; the threads are in a dock on the right that follows the task or step selected; a thread opens as a floating window. In `src/renderer/src/`, `store.ts` (Zustand) holds what the window knows and `actions.ts` what it does; the screens are `Dashboard.tsx`, `TaskView.tsx`, `Dock.tsx`, `ThreadWindow.tsx`, `NewThreadDialog.tsx`, `Palette.tsx` and `Sessions.tsx`. Styles are Tailwind v4 with the tokens in `assets/app.css`.
+
+Shortcuts: ⌘K palette, ⌘N new thread, ⌘J next thread that needs you, ⌘. stop the turn, ⌘↵ allow and ⌘⌫ deny (while the message box is empty), Esc closes what is in front.
 
 ## Checks without Claude
 
@@ -79,7 +81,7 @@ node scripts/ui-check-parity.mjs /some/empty/folder /folder/for/screenshots
 
 ## What the app keeps
 
-The thread list, the tasks folder and the links from threads to tasks are kept in `amoride.db`, in the app's data folder (`~/Library/Application Support/amoride/` when run with `npm run dev`). It holds each thread's name, folder, Claude Code session id, last state, and the task I was asked about telling Claude. For past sessions it holds ids and times only: which ones were hidden from the unsorted list, and when the app last used each. It never holds message text: the conversation stays in Claude Code's own session files. Closing the window quits the app; the list comes back at the next start.
+The thread list, the tasks folder, the links from threads to tasks and steps, and the colour of each task are kept in `amoride.db`, in the app's data folder (`~/Library/Application Support/amoride/` when run with `npm run dev`). It holds each thread's name, folder, Claude Code session id, last state, and the task I was asked about telling Claude. For past sessions it holds ids and times only: which ones were hidden from the unsorted list, and when the app last used each. It never holds message text: the conversation stays in Claude Code's own session files. Closing the window quits the app; the list comes back at the next start.
 
 ## Probes
 

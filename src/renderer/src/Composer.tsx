@@ -1,53 +1,53 @@
 import { useEffect, useRef, useState } from 'react'
-import type { BoardTask, ImageMediaType, PermissionModeName } from '../../shared/types'
-import { isEmpty, type Draft } from './drafts'
-import { MODES, matchCommands, slashOptionId, slashQuery, type ThreadView } from './model'
+import { useShallow } from 'zustand/react/shallow'
+import type { ImageMediaType, PermissionModeName } from '../../shared/types'
+import {
+  changeMode,
+  send,
+  stop,
+  taskNoteAnswered,
+  updateDraft,
+  type OutgoingMessage
+} from './actions'
+import { EMPTY_DRAFT, isEmpty, type Draft } from './drafts'
+import { MODES, matchCommands, slashOptionId, slashQuery } from './model'
 import { SlashMenu } from './SlashMenu'
-import { taskNote } from './tasks-model'
+import { boardOf, useApp } from './store'
+import { taskNote, taskToTell } from './tasks-model'
+import { Kbd } from './ui'
+import { buttonClass } from './styles'
 
 const IMAGE_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 const MAX_IMAGES = 5
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 const SLASH_MENU_ID = 'slash-menu'
 
-/** A message as the box gives it to be sent. */
-export interface OutgoingMessage {
-  /** What was written, trimmed. */
-  text: string
-  attachments: Draft['attachments']
-  /** What goes before it to tell Claude about the thread's task. */
-  note?: string
-}
-
-interface ComposerProps {
-  thread: ThreadView
-  /** What is written in this thread and not sent yet. */
-  draft: Draft
-  onDraft: (change: (current: Draft) => Draft) => void
-  /** The thread's task, when I was not asked yet whether Claude is told about it. */
-  taskToAsk?: BoardTask
-  onSend: (message: OutgoingMessage) => void
-  /** I answered, yes or no, whether Claude is told about this task. */
-  onAnswered: (taskId: string) => void
-  onStop: () => void
-  onMode: (mode: PermissionModeName) => void
-}
-
 /**
  * The message box of a thread: text, pasted images, the "/" menu, the question
  * about the thread's task, the permission mode, Send and Stop. Give it a `key`
  * per thread: what it holds besides the draft belongs to one thread.
  */
-export function Composer({
-  thread,
-  draft,
-  onDraft,
-  taskToAsk,
-  onSend,
-  onAnswered,
-  onStop,
-  onMode
-}: ComposerProps): React.JSX.Element {
+export function Composer({ id }: { id: string }): React.JSX.Element {
+  const thread = useApp(
+    useShallow((s) => {
+      const t = s.threads.find((x) => x.id === id)!
+      return {
+        state: t.state,
+        mode: t.mode,
+        commands: t.commands,
+        loaded: t.loaded,
+        rawTypes: t.rawTypes,
+        taskId: t.taskId,
+        stepId: t.stepId,
+        taskNoteFor: t.taskNoteFor
+      }
+    })
+  )
+  const draft = useApp((s) => s.drafts[id] ?? EMPTY_DRAFT)
+  const tasks = useApp((s) => boardOf(s).tasks)
+  const onDraft = (change: (current: Draft) => Draft): void => updateDraft(id, change)
+  const taskToAsk = taskToTell(thread, tasks)
+
   const [attachNote, setAttachNote] = useState<string>()
   // The highlighted row of the "/" menu, kept only for the text it was set on.
   const [menuPick, setMenuPick] = useState({ query: '', index: 0 })
@@ -113,23 +113,20 @@ export function Composer({
     files.forEach(addImage)
   }
 
-  const send = (note?: string): void => {
+  const sendNow = (note?: string): void => {
     if (isEmpty(draft)) return
     const message: OutgoingMessage = { text: draft.text.trim(), attachments: draft.attachments }
     if (note) message.note = note
     onDraft(() => ({ text: '', attachments: [] }))
     setAttachNote(undefined)
-    onSend(message)
+    void send(id, message)
   }
 
-  /**
-   * Enter or the Send button. The first message of a thread that has a task
-   * asks before it leaves: tell Claude about the task or not.
-   */
+  /** Enter or Send. The first message of a thread that has a task asks first: tell Claude about the task or not. */
   const submit = (): void => {
     if (isEmpty(draft)) return
     if (taskToAsk) setAsking(true)
-    else send()
+    else sendNow()
   }
 
   /** My answer to the question. Either way the message is sent, and the question is not asked again. */
@@ -137,17 +134,13 @@ export function Composer({
     setAsking(false)
     inputRef.current?.focus()
     if (!taskToAsk || isEmpty(draft)) return
-    onAnswered(taskToAsk.id)
-    send(tell ? taskNote(taskToAsk) : undefined)
+    taskNoteAnswered(id, taskToAsk.id)
+    sendNow(tell ? taskNote(taskToAsk, thread.stepId) : undefined)
   }
 
   const backToMessage = (): void => {
     setAsking(false)
     inputRef.current?.focus()
-  }
-
-  const stop = (): void => {
-    if (busy) onStop()
   }
 
   const pickCommand = (name: string): void => {
@@ -177,7 +170,7 @@ export function Composer({
       pickCommand(chosen.name)
       return true
     }
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.metaKey) {
       // A name already typed in full is sent as it is. Otherwise Enter completes it.
       if (chosen.name.toLowerCase() === slash) return false
       event.preventDefault()
@@ -189,59 +182,75 @@ export function Composer({
 
   return (
     <form
-      className="composer"
       data-testid="composer"
       hidden={!thread.loaded}
       onSubmit={(e) => {
         e.preventDefault()
         submit()
       }}
+      className="flex flex-col gap-2 px-5 pb-4 pt-3"
     >
       {showQuestion && taskToAsk && (
         <div
-          className="note-question"
           role="group"
           aria-labelledby="note-question-title"
           data-testid="task-note-question"
+          data-keeps-escape="true"
           onKeyDown={(e) => {
             if (e.key === 'Escape') backToMessage()
           }}
+          className="flex flex-col gap-1.5 rounded-[10px] border border-hair bg-side px-4 py-3"
         >
-          <p id="note-question-title" className="note-question-title">
+          <p id="note-question-title" className="m-0 font-semibold">
             Tell Claude this thread is about “{taskToAsk.title}”?
           </p>
-          <p className="quiet">
+          <p className="m-0 text-[12.5px] text-quiet">
             {draft.text.trim().startsWith('/')
               ? 'This would be sent as a message of its own, before your command:'
               : 'This would go before your message:'}
           </p>
-          <pre className="note-preview" data-testid="task-note-preview">
-            {taskNote(taskToAsk)}
+          <pre
+            data-testid="task-note-preview"
+            className="m-0 whitespace-pre-wrap font-mono text-[12px] leading-[1.5] text-quiet [overflow-wrap:anywhere]"
+          >
+            {taskNote(taskToAsk, thread.stepId)}
           </pre>
-          <div className="note-question-actions">
+          <div className="mt-1 flex flex-wrap items-center gap-2">
             <button
               type="button"
-              className="primary"
               ref={yesRef}
               onClick={() => answer(true)}
               data-testid="task-note-yes"
+              className={buttonClass('primary', 'sm')}
             >
               Yes, add it
             </button>
-            <button type="button" onClick={() => answer(false)} data-testid="task-note-no">
+            <button
+              type="button"
+              onClick={() => answer(false)}
+              data-testid="task-note-no"
+              className={buttonClass('secondary', 'sm')}
+            >
               No, send as written
             </button>
-            <span className="quiet">Asked once for this task. Esc goes back to the message.</span>
+            <span className="text-[12px] text-quiet">
+              Asked once for this task. Esc goes back to the message.
+            </span>
           </div>
         </div>
       )}
       {draft.attachments.length > 0 && (
-        <ul className="attachments" data-testid="attachments">
+        <ul data-testid="attachments" className="m-0 flex list-none flex-wrap gap-2 p-0">
           {draft.attachments.map((a, index) => (
-            <li key={a.id}>
-              <img src={a.dataUrl} alt={`Pasted image ${index + 1}`} />
+            <li key={a.id} className="flex flex-col items-start gap-1">
+              <img
+                src={a.dataUrl}
+                alt={`Pasted ${index + 1}`}
+                className="h-16 rounded-md border border-hair"
+              />
               <button
                 type="button"
+                className="text-[12px] text-quiet underline"
                 onClick={() =>
                   onDraft((current) => ({
                     ...current,
@@ -255,8 +264,8 @@ export function Composer({
           ))}
         </ul>
       )}
-      {attachNote && <p className="note error">{attachNote}</p>}
-      <div className="composer-field">
+      {attachNote && <p className="m-0 text-[13px] text-err">{attachNote}</p>}
+      <div className="relative">
         {menuOpen && (
           <SlashMenu
             id={SLASH_MENU_ID}
@@ -277,16 +286,15 @@ export function Composer({
           onPaste={onPaste}
           onKeyDown={(e) => {
             if (menuKey(e)) return
-            if (e.key === 'Enter' && !e.shiftKey) {
+            if (e.key === 'Enter' && !e.shiftKey && !e.metaKey) {
               e.preventDefault()
               submit()
-            } else if (e.key === 'Escape') {
-              if (showQuestion) backToMessage()
-              else stop()
             }
           }}
+          // Esc closes the window, except while the "/" menu or the question has a use for it.
+          data-keeps-escape={menuOpen || showQuestion ? 'true' : undefined}
           placeholder="Message Claude. Type / for skills and commands. Paste an image to attach it."
-          rows={3}
+          rows={2}
           role="combobox"
           aria-autocomplete="list"
           aria-expanded={menuOpen}
@@ -295,15 +303,17 @@ export function Composer({
             menuOpen && matches.length > 0 ? slashOptionId(SLASH_MENU_ID, menuIndex) : undefined
           }
           data-testid="composer-input"
+          className="block w-full resize-none rounded-[10px] border border-mark bg-card px-3 py-2.5 text-[15px] leading-[1.5] placeholder:text-quiet"
         />
       </div>
-      <div className="composer-bar">
-        <label className="mode">
-          <span>Permissions</span>
+      <div className="flex flex-wrap items-center gap-2.5 text-[12px] text-quiet">
+        <label className="inline-flex items-center gap-1.5">
+          Permissions
           <select
             value={thread.mode ?? ''}
-            onChange={(e) => onMode(e.target.value as PermissionModeName)}
+            onChange={(e) => void changeMode(id, e.target.value as PermissionModeName)}
             data-testid="mode-select"
+            className="h-7 rounded-md border border-hair bg-card px-1.5 text-[12px] text-ink"
           >
             {!thread.mode && <option value="">From your settings</option>}
             {modeOptions.map((m) => (
@@ -315,7 +325,6 @@ export function Composer({
         </label>
         {unrendered > 0 && (
           <span
-            className="quiet unrendered"
             title={Object.entries(thread.rawTypes)
               .map(([type, count]) => `${type}: ${count}`)
               .join('\n')}
@@ -323,20 +332,28 @@ export function Composer({
             {unrendered} {unrendered === 1 ? 'event' : 'events'} not shown yet
           </span>
         )}
-        <span className="spacer" />
-        <span className="quiet keys">
+        <span className="flex-1" />
+        <span>
           {menuOpen
             ? 'Enter or Tab picks, Esc closes the list'
-            : busy
-              ? 'Esc stops'
-              : 'Enter sends, Shift+Enter adds a line'}
+            : 'Enter sends, Shift+Enter adds a line'}
         </span>
         {busy && (
-          <button type="button" className="stop" onClick={stop} data-testid="stop">
-            Stop
+          <button
+            type="button"
+            onClick={() => stop(id)}
+            data-testid="stop"
+            className={`${buttonClass('secondary', 'sm')} border-err text-err`}
+          >
+            Stop <Kbd className="border-err/40 text-err">⌘.</Kbd>
           </button>
         )}
-        <button className="primary" type="submit" disabled={isEmpty(draft)} data-testid="send">
+        <button
+          type="submit"
+          disabled={isEmpty(draft)}
+          data-testid="send"
+          className={buttonClass('primary', 'sm')}
+        >
           Send
         </button>
       </div>

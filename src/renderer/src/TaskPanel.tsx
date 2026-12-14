@@ -1,6 +1,8 @@
 import type { TaskStatus } from '../../shared/types'
 import type { TaskView } from './model'
 import { Prose } from './Prose'
+import { useApp } from './store'
+import { buttonClass } from './styles'
 
 const STATUS_LABEL: Record<TaskStatus, string> = {
   running: 'Running',
@@ -45,48 +47,72 @@ function TaskCard({ task, all, now, onStop }: CardProps): React.JSX.Element {
   const running = task.status === 'running'
   const children = all.filter((other) => other.parentId === task.id)
   return (
-    <li className="task" data-status={task.status} data-testid="task-card">
-      <div className="task-head">
-        <div className="task-title">{task.title}</div>
+    <li
+      className="task flex flex-col gap-1.5 rounded-lg border border-hair bg-card p-3 shadow-card"
+      data-status={task.status}
+      data-testid="task-card"
+    >
+      <div className="flex items-start gap-2">
+        <div className="task-title flex-1 text-[13px] font-semibold leading-[1.3]">
+          {task.title}
+        </div>
         {running && (
-          <button type="button" className="task-stop" onClick={() => onStop(task.id)}>
+          <button
+            type="button"
+            className={`task-stop ${buttonClass('secondary', 'sm')} h-6 px-2`}
+            onClick={() => onStop(task.id)}
+          >
             Stop
           </button>
         )}
       </div>
-      <div className="task-meta">
-        <span className="task-status" data-status={task.status}>
-          {running && <span className="pulse" aria-hidden="true" />}
+      <div className="flex items-center gap-2 text-[12px] text-quiet">
+        <span
+          className={`inline-flex items-center gap-1.5 font-semibold ${task.status === 'failed' ? 'text-err' : 'text-ink'}`}
+          data-status={task.status}
+        >
+          {running && (
+            <span className="anim-pulse size-1.5 rounded-full bg-ink" aria-hidden="true" />
+          )}
           {STATUS_LABEL[task.status]}
         </span>
         <span>{kindLabel(task)}</span>
       </div>
-      {running && task.activity && <div className="task-activity">{task.activity}</div>}
-      <div className="task-counters">{counters(task, now)}</div>
+      {running && task.activity && (
+        <div className="rounded-md bg-track px-2 py-1 font-mono text-[11.5px] text-quiet">
+          {task.activity}
+        </div>
+      )}
+      <div className="text-[11.5px] text-quiet">{counters(task, now)}</div>
 
       {task.steps.length > 0 && (
-        <details className="task-steps">
+        <details className="task-steps text-[12px] text-quiet">
           <summary>
             {task.steps.length} {task.steps.length === 1 ? 'step' : 'steps'}
           </summary>
-          <ol>
+          <ol className="m-0 mt-1 flex list-none flex-col gap-0.5 p-0">
             {task.steps.map((step, index) => (
-              <li key={index}>
-                <span className="tool-name">{step.name}</span>
-                {step.summary && <span className="tool-summary">{step.summary}</span>}
+              <li key={index} className="truncate">
+                <span className="font-semibold text-ink">{step.name}</span>
+                {step.summary && <span className="ml-1.5 font-mono">{step.summary}</span>}
               </li>
             ))}
           </ol>
         </details>
       )}
       {task.summary && (
-        <details className="task-report">
+        <details className="task-report text-[12px] text-quiet">
           <summary>Report</summary>
-          <Prose text={task.summary} />
+          <div className="mt-1 text-ink [&_.prose]:text-[13px]">
+            <Prose text={task.summary} />
+          </div>
         </details>
       )}
       {children.length > 0 && (
-        <ul className="task-children" aria-label={`Started by ${task.title}`}>
+        <ul
+          className="task-children m-0 flex list-none flex-col gap-1.5 border-l-2 border-hair p-0 pl-2"
+          aria-label={`Started by ${task.title}`}
+        >
           {children.map((child) => (
             <TaskCard key={child.id} task={child} all={all} now={now} onStop={onStop} />
           ))}
@@ -103,23 +129,28 @@ function TaskCard({ task, all, now, onStop }: CardProps): React.JSX.Element {
  */
 export function TaskPanel({
   tasks,
-  now,
   onStop
 }: {
   tasks: TaskView[]
-  now: number
   onStop: (taskId: string) => void
 }): React.JSX.Element {
+  const now = useApp((s) => s.now)
   const running = tasks.filter((task) => task.status === 'running').length
   const ids = new Set(tasks.map((task) => task.id))
   const top = tasks.filter((task) => !task.parentId || !ids.has(task.parentId))
   return (
-    <aside className="tasks" aria-label="Subagents and background commands" data-testid="tasks">
-      <div className="tasks-head">
-        <h2>Subagents and commands</h2>
-        <span className="quiet">{running > 0 ? `${running} running` : 'None running'}</span>
+    <aside
+      className="tasks flex w-[290px] flex-none flex-col gap-2.5 overflow-y-auto border-l border-hair bg-side p-4"
+      aria-label="Subagents and background commands"
+      data-testid="tasks"
+    >
+      <div className="flex items-baseline justify-between">
+        <h2 className="m-0 text-[13px] font-semibold">Alongside</h2>
+        <span className="text-[12px] text-quiet">
+          {running > 0 ? `${running} running` : 'None running'}
+        </span>
       </div>
-      <ul>
+      <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {top.map((task) => (
           <TaskCard key={task.id} task={task} all={tasks} now={now} onStop={onStop} />
         ))}

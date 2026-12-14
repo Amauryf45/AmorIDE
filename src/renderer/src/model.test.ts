@@ -382,6 +382,7 @@ describe('threads kept from an earlier run', () => {
         state: 'interrupted',
         awake: false,
         taskId: 'DEMO-7',
+        stepId: null,
         taskNoteFor: 'DEMO-7',
         lastActivity: 5000
       },
@@ -393,6 +394,7 @@ describe('threads kept from an earlier run', () => {
         state: 'idle',
         awake: true,
         taskId: null,
+        stepId: null,
         taskNoteFor: null,
         lastActivity: 6000
       }
@@ -788,6 +790,7 @@ describe('telling Claude about the task of a thread', () => {
             state: 'idle',
             awake: false,
             taskId: 'DEMO-7',
+            stepId: null,
             taskNoteFor: 'DEMO-7',
             lastActivity: 1
           }
@@ -815,6 +818,7 @@ describe('a thread whose session changed outside the app', () => {
         state: 'idle',
         awake: false,
         taskId: null,
+        stepId: null,
         taskNoteFor: null,
         lastActivity: 1
       }
@@ -842,5 +846,55 @@ describe('a thread whose session changed outside the app', () => {
     expect(withHistory).toMatchObject({ loaded: true, changedOutside: undefined })
     const [without] = reducer(held, { type: 'opened', id: 'old' })
     expect(without).toMatchObject({ loaded: true, changedOutside: undefined })
+  })
+})
+
+describe('the step of a thread (R5)', () => {
+  it('is kept when the thread is created on a step, and only with a task', () => {
+    const threads = [
+      {
+        type: 'created',
+        id: 'a',
+        workspaceId: 'main',
+        cwd: CWD,
+        title: 'A',
+        taskId: 'DEMO-1',
+        stepId: 't1.2'
+      } as Action,
+      {
+        type: 'created',
+        id: 'b',
+        workspaceId: 'main',
+        cwd: CWD,
+        title: 'B',
+        taskId: null,
+        stepId: 't1.2'
+      } as Action
+    ].reduce(reducer, [])
+    expect(threads.map((t) => [t.taskId, t.stepId])).toEqual([
+      ['DEMO-1', 't1.2'],
+      [null, null]
+    ])
+  })
+
+  it('can change, and is dropped when the thread moves to another task', () => {
+    let threads = [
+      {
+        type: 'created',
+        id: 'a',
+        workspaceId: 'main',
+        cwd: CWD,
+        title: 'A',
+        taskId: 'DEMO-1',
+        stepId: 't1.2'
+      } as Action
+    ].reduce(reducer, [])
+    threads = reducer(threads, { type: 'stepLinked', id: 'a', stepId: 't1.3' })
+    expect(threads[0].stepId).toBe('t1.3')
+    // Linked again to the same task: nothing changes.
+    const same = reducer(threads, { type: 'linked', id: 'a', taskId: 'DEMO-1' })
+    expect(same[0]).toBe(threads[0])
+    threads = reducer(threads, { type: 'linked', id: 'a', taskId: 'DEMO-2' })
+    expect(threads[0]).toMatchObject({ taskId: 'DEMO-2', stepId: null })
   })
 })

@@ -9,17 +9,23 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 export interface AppWindow {
   app: ElectronApplication
   page: Page
+  /** The message box of the thread whose window is open. */
   input: Locator
   /**
-   * Starts a thread in a made-up folder and waits for its message box. When the
-   * workspace has tasks the app asks for one: `task` is its id, or left out for no task.
+   * Starts a thread in a made-up folder, from the new-thread form (⌘N), and
+   * waits for its window. When the workspace has tasks the form asks for one:
+   * `task` is its id, or left out for no task. `step` is a step of that task.
    */
-  newThread(task?: string): Promise<void>
+  newThread(task?: string, step?: string): Promise<void>
   /** Types a message and presses Enter. */
   send(text: string): Promise<void>
   state(): Promise<string | null>
   waitForState(state: string): Promise<void>
   messages(): Promise<string>
+  /** Closes the thread window, back to what is behind it. */
+  closeWindow(): Promise<void>
+  /** Brings a thread up from the dock, by a text in its row. Closes an open window first. */
+  openThread(text: string): Promise<void>
 }
 
 /**
@@ -44,27 +50,43 @@ export async function launch(userData?: string): Promise<AppWindow> {
   const page = await app.firstWindow()
   // A step that cannot be done fails soon, instead of waiting for ever.
   page.setDefaultTimeout(10_000)
-  const input = page.getByTestId('composer-input')
-  const threadState = page.getByTestId('thread-state')
+  // Ready once the dock is drawn: the shortcuts listen from then on.
+  await page.getByTestId('new-thread-open').waitFor()
+  const input = page.getByTestId('thread-window').getByTestId('composer-input')
+  const threadState = page.getByTestId('thread-window').getByTestId('thread-state')
+  const windowOpen = (): Promise<boolean> => page.getByTestId('thread-window').isVisible()
+
+  const closeWindow = async (): Promise<void> => {
+    if (!(await windowOpen())) return
+    await page.getByTestId('close-window').click()
+    await page.getByTestId('thread-window').waitFor({ state: 'detached' })
+  }
 
   return {
     app,
     page,
     input,
-    newThread: async (task) => {
+    newThread: async (task, step) => {
+      const before = (await windowOpen())
+        ? await page.getByTestId('thread-window').getAttribute('data-thread-id')
+        : null
+      await page.keyboard.press('Meta+n')
+      await page.getByTestId('new-thread-dialog').waitFor()
       // The fake backend never touches the disk, so the folder need not exist.
       await page.getByTestId('folder-input').fill('/work/demo')
       const choice = page.getByTestId('new-thread-task')
       if ((await choice.count()) > 0) await choice.selectOption(task ?? '')
-      const rows = await page.getByTestId('thread-row').count()
+      if (step) await page.getByTestId('new-thread-step').selectOption(step)
       await page.getByTestId('new-thread').click()
-      // Wait for the new thread itself. The message box of the thread that was in
-      // front before is already on screen, and would take what the test types next.
-      await page.waitForFunction(
-        (before) => document.querySelectorAll('[data-testid="thread-row"]').length > before,
-        rows
-      )
-      await page.getByText('Write the first message below.').waitFor()
+      await page.getByTestId('new-thread-dialog').waitFor({ state: 'detached' })
+      // Wait for the new thread itself, not the window of the one open before.
+      await page.waitForFunction((previous) => {
+        const id = document
+          .querySelector('[data-testid="thread-window"]')
+          ?.getAttribute('data-thread-id')
+        return id !== undefined && id !== null && id !== previous
+      }, before)
+      await page.getByTestId('thread-window').getByText('Write the first message below.').waitFor()
       await input.waitFor()
       await input.fill('')
     },
@@ -74,8 +96,17 @@ export async function launch(userData?: string): Promise<AppWindow> {
     },
     state: () => threadState.getAttribute('data-state'),
     waitForState: async (state) => {
-      await page.locator(`[data-testid="thread-state"][data-state="${state}"]`).waitFor()
+      await page
+        .getByTestId('thread-window')
+        .locator(`[data-testid="thread-state"][data-state="${state}"]`)
+        .waitFor()
     },
-    messages: () => page.getByTestId('messages').innerText()
+    messages: () => page.getByTestId('messages').innerText(),
+    closeWindow,
+    openThread: async (text) => {
+      await closeWindow()
+      await page.getByTestId('thread-row').filter({ hasText: text }).first().click()
+      await page.getByTestId('thread-window').waitFor()
+    }
   }
 }

@@ -53,6 +53,7 @@ const highlighted = () => page.locator('[data-testid="slash-option"][aria-select
 const nameOf = async (locator) => (await locator.locator('.slash-name').innerText()).trim()
 
 try {
+  await page.getByTestId('new-thread-open').click()
   await page.getByTestId('folder-input').fill(workDir)
   await page.getByTestId('new-thread').click()
   await input.waitFor()

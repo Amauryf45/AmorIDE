@@ -85,6 +85,7 @@ describe('the thread list across restarts (T6)', () => {
 
     await rows(win).first().click()
     await win.page.getByText('Resumed here.').waitFor()
+    await win.page.getByTestId('thread-menu').click()
     await win.page.getByTestId('close-thread').click()
     await expect.poll(() => rows(win).count()).toBe(1)
 
@@ -101,10 +102,9 @@ describe('my answer about telling Claude the task, across a restart', () => {
     cpSync(fixtures, tasksDir, { recursive: true })
 
     let win = await restart()
-    await win.page.getByTestId('show-board').click()
     await win.page.getByTestId('tasks-folder-input').fill(tasksDir)
     await win.page.getByTestId('tasks-folder-use').click()
-    await win.page.getByTestId('task-row').first().waitFor()
+    await win.page.getByTestId('task-column').first().waitFor()
     await win.newThread('DEMO-101')
     await win.send('hello task')
     await win.page.getByTestId('task-note-no').click()
