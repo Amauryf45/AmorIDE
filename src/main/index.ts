@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, shell } from 'electron'
 import type { IpcMainEvent, IpcMainInvokeEvent } from 'electron'
 import { mkdirSync } from 'node:fs'
+import { lstat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { PermissionModeName, SmokeReport, SmokeRun } from '../shared/types'
@@ -24,6 +25,10 @@ import {
   checkTitle,
   checkWorkspace
 } from './validate'
+
+/** Folders macOS opens as a program or a package, not as a folder. */
+const BUNDLE =
+  /\.(app|bundle|pkg|mpkg|framework|plugin|kext|prefpane|workflow|action|appex|xpc)\/?$/i
 
 let mainWindow: BrowserWindow | undefined
 
@@ -190,6 +195,13 @@ function registerIpc(): void {
     const path = checkText(folder)
     if (!boardOf(workspaceId).knows(path))
       throw new Error('This folder is not a task on the board.')
+    // Opening a path runs whatever macOS ties to it: an app bundle would launch.
+    // Only a plain folder is opened; anything else (a link, a bundle) is shown in Finder instead.
+    const info = await lstat(path)
+    if (!info.isDirectory() || info.isSymbolicLink() || BUNDLE.test(path)) {
+      shell.showItemInFolder(path)
+      return
+    }
     const failed = await shell.openPath(path)
     if (failed) throw new Error(failed)
   })

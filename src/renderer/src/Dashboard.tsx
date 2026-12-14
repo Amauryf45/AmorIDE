@@ -86,13 +86,20 @@ export function StepBlocks({
 }): React.JSX.Element {
   const steps = task.subtasks
   if (steps.length === 0) {
+    // A task without steps is one block in its own status, like a single step.
     return (
       <span
         aria-hidden="true"
-        className="grid place-items-center rounded-md bg-track text-[12px] text-quiet"
+        className="flex flex-col gap-1 rounded-md bg-track p-1"
         style={{ height }}
       >
-        No steps
+        <span
+          data-testid="task-single-block"
+          data-status={task.status}
+          className="anim-grow flex-1"
+          style={stepStyle(color, task.status)}
+        />
+        <span className="px-1 pb-0.5 text-[11px] text-quiet">No steps</span>
       </span>
     )
   }

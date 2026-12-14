@@ -79,6 +79,12 @@ describe('the task dashboard', () => {
     expect(after).toBe(true)
     await w.page.getByTestId('show-closed').click()
     expect(await column('Something finished long ago').count()).toBe(1)
+    // A task without steps is one block in its own status.
+    expect(
+      await column('Something finished long ago')
+        .getByTestId('task-single-block')
+        .getAttribute('data-status')
+    ).toBe('done')
     expect(await w.page.getByTestId('show-closed').innerText()).toContain('Hide')
     await w.page.getByTestId('show-closed').click()
     expect(await column('Something finished long ago').count()).toBe(0)
