@@ -201,7 +201,7 @@ export function suggestTask(
   }
   return groupTasks(tasks, false)
     .flatMap((group) => group.tasks)
-    .find((task) => named(task.id) || named(task.jira))
+    .find((task) => named(task.id) || task.jira.some(named))
 }
 
 /**

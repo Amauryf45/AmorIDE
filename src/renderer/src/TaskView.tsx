@@ -14,7 +14,7 @@ import { PALETTE, colorOf, defaultColor, inPalette } from './colors'
 import { Prose } from './Prose'
 import { boardOf, colorsOf, frontOf, ticketUrlOf, useApp } from './store'
 import { TASK_STATUS_LABEL, prLabel, ticketLink } from './tasks-model'
-import { BackIcon, DotsIcon, ExternalIcon, Kbd, PlusIcon } from './ui'
+import { BackIcon, DotsIcon, JiraIcon, Kbd, PlusIcon, PullRequestIcon } from './ui'
 import { buttonClass, menuContentClass, menuItemClass, stepStyle } from './styles'
 
 /** True when an open dialog or menu should get Esc instead of the task view. */
@@ -40,19 +40,22 @@ function StepsIcon(): React.JSX.Element {
   )
 }
 
+const chipClass =
+  'inline-flex h-6 items-center gap-1.5 rounded-md border border-hair bg-card px-2 font-mono text-[11.5px] text-quiet hover:border-mark hover:text-ink'
+
 /** A pull request, opened in the browser. */
-function PrLink({ url }: { url: string }): React.JSX.Element {
+function PrLink({ url, testId = 'step-pr' }: { url: string; testId?: string }): React.JSX.Element {
   return (
     <a
       href={url}
       target="_blank"
       rel="noreferrer"
       title={url}
-      data-testid="step-pr"
-      className="inline-flex h-6 items-center gap-1 rounded-md border border-hair bg-card px-2 font-mono text-[11.5px] text-quiet hover:border-mark hover:text-ink"
+      data-testid={testId}
+      className={chipClass}
     >
+      <PullRequestIcon />
       {prLabel(url)}
-      <ExternalIcon />
     </a>
   )
 }
@@ -432,7 +435,7 @@ export function TaskView(): React.JSX.Element | null {
   if (!task) return null
   const shown = doc?.key === key ? doc : undefined
   const { done, total } = task.progress
-  const ticket = ticketLink(task.jira, ticketPattern)
+  const prs = step ? step.prs : task.prs
 
   const later = (open: boolean, delay: number): void => {
     clearTimeout(timer.current)
@@ -708,43 +711,46 @@ export function TaskView(): React.JSX.Element | null {
                 >
                   {task.title}
                 </h2>
-                {(task.jira || task.prs.length > 0) && (
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] text-quiet">
-                    {task.jira &&
-                      (ticket ? (
+                {(task.jira.length > 0 || prs.length > 0) && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-quiet">
+                    {task.jira.map((id) => {
+                      const url = ticketLink(id, ticketPattern)
+                      return url ? (
                         <a
-                          href={ticket}
+                          key={id}
+                          href={url}
                           target="_blank"
                           rel="noreferrer"
+                          title={`Open ${id} in the browser`}
                           data-testid="task-view-ticket"
-                          className="inline-flex items-center gap-1 font-mono underline underline-offset-2 hover:text-ink"
+                          className={chipClass}
                         >
-                          Ticket {task.jira}
-                          <ExternalIcon />
+                          <JiraIcon />
+                          {id}
                         </a>
                       ) : (
-                        <span className="font-mono">
-                          Ticket {task.jira}{' '}
-                          <button
-                            type="button"
-                            onClick={() => useApp.setState({ editingTicketUrl: true })}
-                            data-testid="ticket-url-set"
-                            className="font-sans underline underline-offset-2 hover:text-ink"
-                          >
-                            make it a link
-                          </button>
+                        <span
+                          key={id}
+                          className="inline-flex h-6 items-center gap-1.5 px-1 font-mono text-[11.5px]"
+                        >
+                          <JiraIcon />
+                          {id}
                         </span>
-                      ))}
-                    {task.prs.map((url) => (
-                      <a
-                        key={url}
-                        href={url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="underline underline-offset-2 hover:text-ink"
+                      )
+                    })}
+                    {task.jira.length > 0 && !ticketPattern && (
+                      <button
+                        type="button"
+                        onClick={() => useApp.setState({ editingTicketUrl: true })}
+                        data-testid="ticket-url-set"
+                        className="font-sans text-[12px] underline underline-offset-2 hover:text-ink"
                       >
-                        {url}
-                      </a>
+                        make {task.jira.length > 1 ? 'them links' : 'it a link'}
+                      </button>
+                    )}
+                    {/* The plan shows the task's PRs; a step shows only its own. */}
+                    {prs.map((url) => (
+                      <PrLink key={url} url={url} testId={step ? 'step-pr' : 'task-pr'} />
                     ))}
                   </div>
                 )}
@@ -773,9 +779,6 @@ export function TaskView(): React.JSX.Element | null {
                   {step ? `Step ${step.id} · ${TASK_STATUS_LABEL[step.status]}` : 'Plan'}
                 </span>
                 {file && <span className="font-mono">{file}</span>}
-                {step?.prs.map((url) => (
-                  <PrLink key={url} url={url} />
-                ))}
                 {step && (
                   <button
                     type="button"

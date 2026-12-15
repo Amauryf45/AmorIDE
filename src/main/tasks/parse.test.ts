@@ -32,7 +32,7 @@ describe('a file in the contract format', () => {
       status: 'in-review',
       created: '2026-01-02',
       updated: '2026-01-15',
-      jira: 'DEMO-1',
+      jira: ['DEMO-1'],
       prs: ['https://example.com/pull/1'],
       problems: []
     })
@@ -55,6 +55,19 @@ describe('a file in the contract format', () => {
   it('reads when an older task was opened from its Created line', () => {
     const parsed = parseTaskFile('# Plan\n\n**Ticket:** DEMO-2\n**Created:** 2026-07-17\n')
     expect(parsed.created).toBe('2026-07-17')
+  })
+
+  it('reads several tickets, as a list or in one older Ticket line', () => {
+    const list = parseTaskFile(
+      '---\nid: DEMO-3\ntitle: Two tickets\nstatus: todo\njira:\n  - DEMO-3\n  - DEMO-4\n---\n'
+    )
+    expect(list.jira).toEqual(['DEMO-3', 'DEMO-4'])
+    const one = parseTaskFile('---\nid: DEMO-5\ntitle: One\nstatus: todo\njira: DEMO-5\n---\n')
+    expect(one.jira).toEqual(['DEMO-5'])
+    const legacy = parseTaskFile('# Plan\n\n**Ticket:** DEMO-6, DEMO-7 and DEMO-6\n')
+    expect(legacy.jira).toEqual(['DEMO-6', 'DEMO-7'])
+    // A ticket written another way is kept as it is.
+    expect(parseTaskFile('# Plan\n\n**Ticket:** see the board\n').jira).toEqual(['see the board'])
   })
 
   it('falls back on the first heading when it has no title', () => {
@@ -132,7 +145,7 @@ describe('a file in the older format', () => {
       title: 'T1.2 Build the toggle',
       status: 'in-progress',
       updated: '2026-01-20',
-      jira: 'DEMO-7',
+      jira: ['DEMO-7'],
       prs: ['https://example.com/pull/4', 'https://example.com/pull/5'],
       problems: []
     })

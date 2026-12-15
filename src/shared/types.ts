@@ -89,7 +89,8 @@ export interface BoardTask {
   /** When the task was opened: its `created` field, an older "**Created:**" line, or the day its folder was made. */
   created?: string
   updated?: string
-  jira?: string
+  /** The tickets of the task (one or several), as ids or web addresses. Empty when none is given. */
+  jira: string[]
   prs: string[]
   subtasks: BoardSubtask[]
   /** Done subtasks over all subtasks, dropped ones left out. */

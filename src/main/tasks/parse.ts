@@ -27,7 +27,7 @@ export interface ParsedFile {
   status?: BoardStatus
   created?: string
   updated?: string
-  jira?: string
+  jira: string[]
   prs: string[]
   problems: string[]
 }
@@ -82,6 +82,26 @@ function text(value: unknown): string | undefined {
 
 const URL = /https?:\/\/[^\s)>\]]+/g
 
+/** "A8-13137, A8-13138" or "A8-1 and A8-2": every ticket key in a line, else the line as one ticket. */
+function ticketsInLine(line: string | undefined): string[] {
+  const value = line?.trim()
+  if (!value) return []
+  const keys = value.match(/[A-Z][A-Z0-9]+-\d+/g)
+  return keys ? [...new Set(keys)] : [value]
+}
+
+/** The `jira` field: one ticket, or a list of them. */
+function ticketsOf(value: unknown, problems: string[]): string[] {
+  if (value === undefined || value === null) return []
+  const tickets: string[] = []
+  for (const entry of [value].flat()) {
+    const ticket = text(entry)
+    if (ticket) tickets.push(ticket)
+    else problems.push('An entry of "jira" is not a ticket.')
+  }
+  return [...new Set(tickets)]
+}
+
 function parseContract(front: Frontmatter): ParsedFile {
   const { data } = front
   const problems = front.problem ? [front.problem] : []
@@ -116,7 +136,7 @@ function parseContract(front: Frontmatter): ParsedFile {
     status,
     created: text(data.created),
     updated: text(data.updated),
-    jira: text(data.jira),
+    jira: ticketsOf(data.jira, problems),
     prs,
     problems
   }
@@ -168,7 +188,7 @@ function parseLegacy(content: string): ParsedFile {
     status: statusLine === undefined ? undefined : legacyStatus(statusLine),
     created: legacyDate(fields.get('created')),
     updated: legacyDate(fields.get('updated')),
-    jira: fields.get('ticket')?.trim() || undefined,
+    jira: ticketsInLine(fields.get('ticket')),
     prs: (fields.get('pr') ?? '').match(URL) ?? [],
     problems: []
   }

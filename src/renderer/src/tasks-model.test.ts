@@ -25,6 +25,7 @@ function task(id: string, status: BoardStatus, extra: Partial<BoardTask> = {}): 
     format: 'contract',
     folder: `/work/tasks/${id}`,
     entryFile: 'plan.md',
+    jira: [],
     prs: [],
     subtasks: [],
     progress: { done: 0, total: 0 },
@@ -178,7 +179,7 @@ describe('the tasks a thread can be linked to', () => {
 describe('the task offered to a thread that has none', () => {
   const tasks = [
     task('DEMO-101', 'in-progress'),
-    task('search-speed', 'todo', { jira: 'DEMO-102' }),
+    task('search-speed', 'todo', { jira: ['DEMO-102'] }),
     task('DEMO-103', 'done'),
     task('ab', 'todo')
   ]

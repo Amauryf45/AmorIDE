@@ -133,6 +133,7 @@ export async function readTask(folder: string): Promise<BoardTask> {
       title: name,
       status: statusFromSubtasks(subtasks),
       format: 'legacy',
+      jira: [],
       prs: [],
       problems
     }
@@ -146,6 +147,7 @@ export async function readTask(folder: string): Promise<BoardTask> {
       title: name,
       status: 'unknown',
       format: 'legacy',
+      jira: [],
       prs: [],
       problems: [...problems, `${entryFile}: ${problem}`]
     }

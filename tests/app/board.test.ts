@@ -136,7 +136,9 @@ describe('the task dashboard', () => {
     await w.page.getByTestId('subtask').first().click()
     await w.page.getByTestId('task-step-file').waitFor()
     await w.page.getByTestId('steps-menu').waitFor({ state: 'detached' })
+    // A step shows only its own PR, not the task's.
     expect(await w.page.getByTestId('task-detail').getByTestId('step-pr').count()).toBe(1)
+    expect(await w.page.getByTestId('task-detail').getByTestId('task-pr').count()).toBe(0)
     await back()
   })
 
@@ -164,7 +166,12 @@ describe('the task dashboard', () => {
     expect(await plan.locator('h1').innerText()).toBe('Plan: dark mode')
     // Rendered, and without the frontmatter.
     expect(await plan.innerText()).not.toContain('status: in-progress')
-    expect(await detail().innerText()).toContain('https://example.com/demo/pull/7')
+    // The plan shows the task's PRs.
+    expect(
+      await detail()
+        .getByTestId('task-pr')
+        .evaluateAll((all) => all.map((a) => a.getAttribute('href')))
+    ).toEqual(['https://example.com/demo/pull/7', 'https://example.com/demo/pull/9'])
 
     // Picking a step shows its file instead of the plan, and closes the steps.
     await w.page.getByTestId('steps-toggle').click()

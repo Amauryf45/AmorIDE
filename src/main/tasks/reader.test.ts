@@ -66,7 +66,7 @@ describe('a task in the contract format', () => {
       format: 'contract',
       entryFile: 'plan.md',
       updated: '2026-01-15',
-      jira: 'DEMO-101',
+      jira: ['DEMO-101'],
       prs: ['https://example.com/demo/pull/7', 'https://example.com/demo/pull/9'],
       problems: []
     })
@@ -103,7 +103,7 @@ describe('a task in the older format', () => {
       format: 'legacy',
       entryFile: 'plan.md',
       updated: '2026-01-20',
-      jira: 'DEMO-102',
+      jira: ['DEMO-102'],
       prs: [],
       problems: []
     })
@@ -123,7 +123,7 @@ describe('a task in the older format', () => {
       title: 'DEMO-104: An idea not planned yet',
       status: 'unknown',
       entryFile: 'spec.md',
-      jira: 'DEMO-104',
+      jira: ['DEMO-104'],
       subtasks: [],
       progress: { done: 0, total: 0 },
       problems: []

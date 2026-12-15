@@ -17,7 +17,7 @@ import {
   type TaskSort
 } from './tasks-model'
 import { NewReply } from './Dock'
-import { ExternalIcon, StateGlyph } from './ui'
+import { JiraIcon, StateGlyph } from './ui'
 import { buttonClass, stepStyle } from './styles'
 
 /** Above this many steps, a column shows proportions instead of one block per step. */
@@ -271,22 +271,31 @@ const TaskColumn = memo(function TaskColumn({ task }: { task: BoardTask }): Reac
     )
   )
   const needs = threads.some((t) => t.state === 'waiting')
-  const ticket = ticketLink(task.jira, useApp(ticketUrlOf))
+  const pattern = useApp(ticketUrlOf)
+  const first = task.jira[0]
+  const ticket = ticketLink(first, pattern)
   const { done, total } = task.progress
   return (
     <div className="relative flex w-[184px] flex-col gap-2">
-      {/* The ticket opens in the browser; the rest of the card opens the task. */}
+      {/* The first ticket opens in the browser; the rest of the card opens the task, where all are listed. */}
       {ticket && (
         <a
           href={ticket}
           target="_blank"
           rel="noreferrer"
-          title={`Open ${task.jira} in the browser`}
+          title={
+            task.jira.length > 1
+              ? `Open ${first} in the browser. All tickets: ${task.jira.join(', ')}`
+              : `Open ${first} in the browser`
+          }
           data-testid="task-ticket"
           className="absolute left-[15px] top-[15px] z-[1] inline-flex h-[18px] max-w-[110px] items-center gap-1 rounded px-1 -ml-1 font-mono text-[11px] text-quiet hover:bg-track hover:text-ink"
         >
-          <span className="truncate">{task.jira}</span>
-          <ExternalIcon />
+          <JiraIcon size={11} />
+          <span className="truncate">{first}</span>
+          {task.jira.length > 1 && (
+            <span className="flex-none text-quiet">+{task.jira.length - 1}</span>
+          )}
         </a>
       )}
       <button

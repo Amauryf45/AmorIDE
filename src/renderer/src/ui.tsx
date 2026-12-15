@@ -228,3 +228,39 @@ export function ExternalIcon({ size = 10 }: { size?: number }): React.JSX.Elemen
     </svg>
   )
 }
+
+/** A ticket in Jira: a blue diamond with an open centre, like its mark. */
+export function JiraIcon({ size = 12 }: { size?: number }): React.JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" className="flex-none">
+      <path
+        fill="#2684ff"
+        fillRule="evenodd"
+        d="M12 1.5 22.5 12 12 22.5 1.5 12Zm0 6.2L7.7 12l4.3 4.3 4.3-4.3Z"
+      />
+    </svg>
+  )
+}
+
+/** A pull request: two branches, one merging into the other. */
+export function PullRequestIcon({ size = 12 }: { size?: number }): React.JSX.Element {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="flex-none"
+    >
+      <circle cx="6" cy="5.5" r="2.5" />
+      <circle cx="6" cy="18.5" r="2.5" />
+      <circle cx="18" cy="18.5" r="2.5" />
+      <path d="M6 8v8M18 16V9.5a3 3 0 0 0-3-3h-4M13 4l-2.5 2.5L13 9" />
+    </svg>
+  )
+}
