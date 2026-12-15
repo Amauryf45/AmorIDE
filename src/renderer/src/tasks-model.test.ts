@@ -356,6 +356,10 @@ describe('links to a ticket and to a pull request', () => {
     expect(ticketKey('https://tickets.example.com/browse/DEMO-12')).toBe('DEMO-12')
     expect(ticketKey('DEMO-12')).toBe('DEMO-12')
     expect(ticketKey('https://tickets.example.com/item/abc')).toBe('tickets.example.com/item/abc')
+    // A key that does not end the address is not taken as its name.
+    expect(ticketKey('https://elsewhere.example.com/DEMO-12/download')).toBe(
+      'elsewhere.example.com/DEMO-12/download'
+    )
   })
 
   it('names a pull request by its number', () => {

@@ -721,7 +721,7 @@ export function TaskView(): React.JSX.Element | null {
                           href={url}
                           target="_blank"
                           rel="noreferrer"
-                          title={`Open ${ticketKey(id)} in the browser`}
+                          title={`Opens ${url}`}
                           data-testid="task-view-ticket"
                           className={chipClass}
                         >

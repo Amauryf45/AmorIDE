@@ -287,8 +287,8 @@ const TaskColumn = memo(function TaskColumn({ task }: { task: BoardTask }): Reac
           rel="noreferrer"
           title={
             task.jira.length > 1
-              ? `Open ${firstKey} in the browser. All tickets: ${task.jira.map(ticketKey).join(', ')}`
-              : `Open ${firstKey} in the browser`
+              ? `Opens ${ticket}. All tickets: ${task.jira.map(ticketKey).join(', ')}`
+              : `Opens ${ticket}`
           }
           data-testid="task-ticket"
           className="absolute left-[15px] top-[15px] z-[1] inline-flex h-[18px] max-w-[110px] items-center gap-1 rounded px-1 -ml-1 font-mono text-[11px] text-quiet hover:bg-track hover:text-ink"

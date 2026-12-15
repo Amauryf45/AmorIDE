@@ -222,7 +222,8 @@ export function ticketLink(ticket: string | undefined, pattern: string | null): 
  */
 export function ticketKey(ticket: string): string {
   if (!/^https?:\/\//.test(ticket)) return ticket
-  return /[A-Z][A-Z0-9]+-\d+/.exec(ticket)?.[0] ?? ticket.replace(/^https?:\/\//, '')
+  // Only a key that ends the address, as in .../browse/A8-19470: one elsewhere names something else.
+  return /\/([A-Z][A-Z0-9]+-\d+)\/?$/.exec(ticket)?.[1] ?? ticket.replace(/^https?:\/\//, '')
 }
 
 /** "PR 1454" for a GitHub pull request address, else "PR". */
