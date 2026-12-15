@@ -313,3 +313,17 @@ describe('steps and colours (R5)', () => {
     second.close()
   })
 })
+
+describe('ticket links', () => {
+  it('keeps a pattern per workspace, and clears it', () => {
+    const store = memoryStore()
+    expect(store.ticketUrls()).toEqual({ main: null, personal: null })
+    store.setTicketUrl('main', 'https://tickets.example.com/browse/{id}')
+    expect(store.ticketUrls()).toEqual({
+      main: 'https://tickets.example.com/browse/{id}',
+      personal: null
+    })
+    store.setTicketUrl('main', null)
+    expect(store.ticketUrls().main).toBeNull()
+  })
+})

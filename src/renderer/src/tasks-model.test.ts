@@ -5,11 +5,14 @@ import {
   groupTasks,
   isOpen,
   mostUrgent,
+  prLabel,
   progressText,
+  sortTasks,
   suggestTask,
   taskNote,
   taskOptions,
   taskToTell,
+  ticketLink,
   threadsOf,
   type LinkedThread
 } from './tasks-model'
@@ -219,6 +222,7 @@ describe('what Claude is told about the task of a thread', () => {
       id: 's1',
       title: 'One',
       status: 'todo',
+      prs: [],
       file: 'subtasks/s1.md',
       problems: []
     }
@@ -253,6 +257,7 @@ describe('a step in the note to Claude and in the threads of a task (R5)', () =>
     id: 't1.2',
     title: 'Toggle\nin settings',
     status: 'todo',
+    prs: [],
     file: 'subtasks/t1.2-toggle.md',
     problems: []
   }
@@ -290,5 +295,63 @@ describe('the task I am asked about before a message', () => {
   it('is nothing for a thread without a task, or with a task that is not on the board', () => {
     expect(taskToTell({ taskId: null, taskNoteFor: null }, tasks)).toBeUndefined()
     expect(taskToTell({ taskId: 'GONE-1', taskNoteFor: null }, tasks)).toBeUndefined()
+  })
+})
+
+describe('sorting the tasks', () => {
+  const tasks = [
+    task('a', 'done', { title: 'Beta', created: '2026-01-10', updated: '2026-03-01' }),
+    task('b', 'in-progress', {
+      title: 'Alpha',
+      created: '2026-02-01',
+      updated: '2026-02-15',
+      progress: { done: 1, total: 4 }
+    }),
+    task('c', 'todo', { title: 'Gamma', progress: { done: 2, total: 2 } }),
+    task('d', 'in-review', { title: 'Delta', created: '2026-03-05', updated: '2026-01-02' })
+  ]
+  const ids = (list: BoardTask[]): string => list.map((t) => t.id).join('')
+
+  it('goes by status by default, being worked on first', () => {
+    expect(ids(sortTasks(tasks, 'status'))).toBe('bdca')
+    expect(ids(sortTasks(tasks, 'status', true))).toBe('acdb')
+  })
+
+  it('puts the newest first, and a task without the date last either way', () => {
+    expect(ids(sortTasks(tasks, 'updated'))).toBe('abdc')
+    expect(ids(sortTasks(tasks, 'updated', true))).toBe('dbac')
+    expect(ids(sortTasks(tasks, 'created'))).toBe('dbac')
+    expect(ids(sortTasks(tasks, 'created', true))).toBe('abdc')
+  })
+
+  it('goes from A to Z by name, and by the share of steps done', () => {
+    expect(ids(sortTasks(tasks, 'title'))).toBe('badc')
+    expect(ids(sortTasks(tasks, 'title', true))).toBe('cdab')
+    // A done task without steps counts as all done.
+    expect(ids(sortTasks(tasks, 'progress'))).toBe('acbd')
+  })
+
+  it('leaves the list it was given as it is', () => {
+    sortTasks(tasks, 'title')
+    expect(ids(tasks)).toBe('abcd')
+  })
+})
+
+describe('links to a ticket and to a pull request', () => {
+  const pattern = 'https://tickets.example.com/browse/{id}'
+
+  it('puts the ticket id in the pattern, and uses a ticket written as a web address as it is', () => {
+    expect(ticketLink('DEMO-1', pattern)).toBe('https://tickets.example.com/browse/DEMO-1')
+    expect(ticketLink('https://other.example.com/T-9', null)).toBe('https://other.example.com/T-9')
+  })
+
+  it('gives nothing without a ticket or a pattern', () => {
+    expect(ticketLink(undefined, pattern)).toBeUndefined()
+    expect(ticketLink('DEMO-1', null)).toBeUndefined()
+  })
+
+  it('names a pull request by its number', () => {
+    expect(prLabel('https://github.com/acme/app/pull/1454')).toBe('PR 1454')
+    expect(prLabel('https://example.com/review/abc')).toBe('PR')
   })
 })

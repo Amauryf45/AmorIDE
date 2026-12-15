@@ -90,6 +90,56 @@ describe('the task dashboard', () => {
     expect(await column('Something finished long ago').count()).toBe(0)
   })
 
+  it('sorts the columns, and turns the order around on a second click', async () => {
+    const titles = (): Promise<string[]> =>
+      columns().evaluateAll((all) =>
+        all.map((c) => c.querySelector('.task-title')?.textContent ?? '')
+      )
+    const byName = [...(await titles())].sort((a, b) => a.localeCompare(b))
+    const name = w.page.locator('[data-testid="task-sort"][data-sort="title"]')
+    await name.click()
+    expect(await titles()).toEqual(byName)
+    await name.click()
+    expect(await name.getAttribute('data-reversed')).toBe('true')
+    expect(await titles()).toEqual([...byName].reverse())
+    // Back to the default order for the tests after this one.
+    await w.page.locator('[data-testid="task-sort"][data-sort="status"]').click()
+    expect(
+      await columns().evaluateAll((all) => all.map((c) => c.getAttribute('data-status')))
+    ).toEqual(['in-progress', 'in-progress', 'unknown', 'unknown', 'unknown'])
+  })
+
+  it('links the ticket once the workspace has a ticket link, and each step to its PRs', async () => {
+    await w.page.getByTestId('app-menu').click()
+    await w.page.getByTestId('ticket-url-open').click()
+    const input = w.page.getByTestId('ticket-url-input')
+    await input.fill('https://tickets.example.com/browse')
+    await w.page.getByTestId('ticket-url-save').click()
+    expect(await w.page.getByTestId('ticket-url-error').innerText()).toContain('{id}')
+    await input.fill('https://tickets.example.com/browse/{id}')
+    await w.page.getByTestId('ticket-url-save').click()
+    await w.page.getByTestId('ticket-url-dialog').waitFor({ state: 'detached' })
+
+    // On the card: the ticket opens in the browser, apart from the card.
+    const onCard = w.page.locator('[data-testid="task-ticket"]', { hasText: 'DEMO-101' })
+    expect(await onCard.getAttribute('href')).toBe('https://tickets.example.com/browse/DEMO-101')
+
+    // In the task view, and a step's PRs beside its row and above its file.
+    await column('Add a dark mode to the demo app').click()
+    expect(await w.page.getByTestId('task-view-ticket').getAttribute('href')).toBe(
+      'https://tickets.example.com/browse/DEMO-101'
+    )
+    await w.page.getByTestId('steps-toggle').click()
+    const pr = w.page.getByTestId('steps-menu').getByTestId('step-pr').first()
+    expect(await pr.innerText()).toBe('PR 5')
+    expect(await pr.getAttribute('href')).toBe('https://example.com/demo/pull/5')
+    await w.page.getByTestId('subtask').first().click()
+    await w.page.getByTestId('task-step-file').waitFor()
+    await w.page.getByTestId('steps-menu').waitFor({ state: 'detached' })
+    expect(await w.page.getByTestId('task-detail').getByTestId('step-pr').count()).toBe(1)
+    await back()
+  })
+
   it('opens a task on its own sheet: its steps and its rendered plan (K2)', async () => {
     await column('Add a dark mode to the demo app').click()
     await detail().waitFor()

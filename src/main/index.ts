@@ -12,6 +12,7 @@ import { Store } from './store'
 import { TaskService } from './task-service'
 import { ThreadService } from './thread-service'
 import {
+  checkTicketUrl,
   checkDecision,
   checkFolder,
   checkImages,
@@ -181,6 +182,11 @@ function registerIpc(): void {
   handle('thread:linkStep', (threadId: string, stepId: unknown) =>
     threads.linkStep(threadId, checkTaskId(stepId))
   )
+  handle('workspaces:ticketUrls', () => store.ticketUrls())
+  handle('workspaces:setTicketUrl', (workspaceId: unknown, pattern: unknown) => {
+    store.setTicketUrl(checkWorkspace(workspaceId, workspaceIds), checkTicketUrl(pattern))
+    return store.ticketUrls()
+  })
   handle('tasks:colors', (workspaceId: unknown) =>
     store.taskColors(checkWorkspace(workspaceId, workspaceIds))
   )

@@ -12,6 +12,12 @@ export function TopBar(): React.JSX.Element {
   const workspaceId = useApp((s) => s.workspaceId)
   // How many threads need me in each workspace: changes rarely, compared as plain numbers.
   const waiting = useApp(useShallow((s) => s.workspaces.map((w) => waitingIn(s.threads, w.id))))
+  // Workspaces with an answer I have not read.
+  const replied = useApp(
+    useShallow((s) =>
+      s.workspaces.map((w) => s.threads.some((t) => t.workspaceId === w.id && t.unread))
+    )
+  )
   const hasFolder = useApp((s) => boardOf(s).dir !== null)
 
   return (
@@ -39,6 +45,13 @@ export function TopBar(): React.JSX.Element {
               }`}
             >
               {workspace.name}
+              {!selected && count === 0 && replied[index] && (
+                <span
+                  title="A thread has a new reply there"
+                  data-testid="workspace-replied"
+                  className="size-1.5 rounded-full bg-ink"
+                />
+              )}
               {count > 0 && (
                 <span
                   title={`${count} ${count === 1 ? 'thread needs' : 'threads need'} you there`}
@@ -81,6 +94,13 @@ export function TopBar(): React.JSX.Element {
               data-testid="change-folder"
             >
               Change the tasks folder
+            </DropdownMenu.Item>
+            <DropdownMenu.Item
+              className={menuItemClass}
+              onSelect={() => useApp.setState({ editingTicketUrl: true })}
+              data-testid="ticket-url-open"
+            >
+              Ticket link…
             </DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>

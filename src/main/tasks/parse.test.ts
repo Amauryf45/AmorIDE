@@ -15,6 +15,7 @@ describe('a file in the contract format', () => {
         'id: DEMO-1',
         'title: Add a dark mode',
         'status: in-review',
+        'created: 2026-01-02',
         'updated: 2026-01-15',
         'jira: DEMO-1',
         'prs:',
@@ -29,6 +30,7 @@ describe('a file in the contract format', () => {
       id: 'DEMO-1',
       title: 'Add a dark mode',
       status: 'in-review',
+      created: '2026-01-02',
       updated: '2026-01-15',
       jira: 'DEMO-1',
       prs: ['https://example.com/pull/1'],
@@ -48,6 +50,11 @@ describe('a file in the contract format', () => {
       '---\nid: 42\ntitle: A\nstatus: todo\nprs: https://example.com/pull/2\n---\n'
     )
     expect(parsed).toMatchObject({ id: '42', prs: ['https://example.com/pull/2'], problems: [] })
+  })
+
+  it('reads when an older task was opened from its Created line', () => {
+    const parsed = parseTaskFile('# Plan\n\n**Ticket:** DEMO-2\n**Created:** 2026-07-17\n')
+    expect(parsed.created).toBe('2026-07-17')
   })
 
   it('falls back on the first heading when it has no title', () => {

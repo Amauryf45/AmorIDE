@@ -99,6 +99,8 @@ export interface ThreadView {
    * outside the app, in milliseconds since 1970.
    */
   changedOutside?: number
+  /** A turn ended while the thread was not open: there is an answer I have not read. */
+  unread?: boolean
   mode?: string
   /** The mode the thread was in before it went into plan mode, when that was seen. */
   modeBeforePlan?: string
@@ -130,6 +132,7 @@ export type Action =
   | { type: 'listed'; threads: ThreadSummary[] }
   /** A thread kept from an earlier run was opened and never had a turn. */
   | { type: 'opened'; id: string }
+  | { type: 'seen'; id: string }
   | { type: 'removed'; id: string }
   /** Linked to another task, or to none. The step of the task before is dropped. */
   | { type: 'linked'; id: string; taskId: string | null }
@@ -489,7 +492,13 @@ function applyEvent(thread: ThreadView, event: ThreadEvent, at: number): ThreadV
       else if (thread.stopRequested)
         note = { kind: 'note', tone: 'quiet', text: 'You stopped this turn.' }
       else note = { kind: 'note', tone: 'error', text: `The turn ended early (${event.subtype}).` }
-      return { ...thread, streaming: '', stopRequested: false, items: [...thread.items, note] }
+      return {
+        ...thread,
+        streaming: '',
+        stopRequested: false,
+        unread: true,
+        items: [...thread.items, note]
+      }
     }
     case 'error':
       return {
@@ -633,6 +642,10 @@ export function reducer(threads: ThreadView[], action: Action): ThreadView[] {
     }
     case 'opened':
       return update(threads, action.id, (t) => ({ ...t, loaded: true, changedOutside: undefined }))
+    case 'seen':
+      return threads.some((t) => t.id === action.id && t.unread)
+        ? update(threads, action.id, (t) => ({ ...t, unread: false }))
+        : threads
     case 'removed':
       return threads.filter((thread) => thread.id !== action.id)
     case 'linked':

@@ -381,6 +381,21 @@ describe('the thread window', () => {
     await w.waitForState('idle')
   })
 
+  it('marks an answer that came while it was closed, until I open it', async () => {
+    // The subagents report after the turn: that answer comes with the window closed.
+    await w.send('scenario: subagents')
+    await w.waitForState('background')
+    await w.page.keyboard.press('Escape')
+    await w.page.getByTestId('thread-window').waitFor({ state: 'detached' })
+    const row = w.page.locator('[data-testid="thread-row"][data-unread="true"]')
+    await row.waitFor({ timeout: 5000 })
+    expect(await row.getByTestId('new-reply').innerText()).toBe('New reply')
+    await row.click()
+    await w.page.getByText('ALL DONE').waitFor()
+    await w.closeWindow()
+    expect(await w.page.locator('[data-testid="thread-row"][data-unread="true"]').count()).toBe(0)
+  })
+
   it('stops the turn on ⌘., in under two seconds (T5)', async () => {
     await w.send('scenario: long')
     await w.page.getByText('Line 10 of a long answer.').waitFor()

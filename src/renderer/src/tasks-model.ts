@@ -41,6 +41,49 @@ export function groupTasks(tasks: BoardTask[], showClosed: boolean): TaskGroup[]
     .filter((group) => group.tasks.length > 0)
 }
 
+export type TaskSort = 'status' | 'updated' | 'created' | 'title' | 'progress'
+
+export const TASK_SORT_LABEL: Record<TaskSort, string> = {
+  status: 'Status',
+  updated: 'Last change',
+  created: 'Opened',
+  title: 'Name',
+  progress: 'Progress'
+}
+
+/**
+ * Tasks in the order asked for. Each order has a natural direction (newest
+ * first, A to Z, most done first, by status); `reversed` flips it. A task
+ * without the date being sorted on always goes last. Ties go by title.
+ */
+export function sortTasks(tasks: BoardTask[], by: TaskSort, reversed = false): BoardTask[] {
+  const flip = reversed ? -1 : 1
+  const byTitle = (a: BoardTask, b: BoardTask): number => a.title.localeCompare(b.title)
+  const byDate =
+    (key: 'updated' | 'created') =>
+    (a: BoardTask, b: BoardTask): number => {
+      const x = a[key]
+      const y = b[key]
+      if (!x || !y) return (x ? 0 : 1) - (y ? 0 : 1)
+      return flip * y.localeCompare(x)
+    }
+  const share = (task: BoardTask): number =>
+    task.progress.total === 0
+      ? task.status === 'done'
+        ? 1
+        : 0
+      : task.progress.done / task.progress.total
+  const compare: Record<TaskSort, (a: BoardTask, b: BoardTask) => number> = {
+    status: (a, b) =>
+      flip * (ORDER.indexOf(a.status) - ORDER.indexOf(b.status)) || byDate('updated')(a, b) * flip,
+    updated: byDate('updated'),
+    created: byDate('created'),
+    title: (a, b) => flip * byTitle(a, b),
+    progress: (a, b) => flip * (share(b) - share(a))
+  }
+  return [...tasks].sort((a, b) => compare[by](a, b) || byTitle(a, b))
+}
+
 export function closedCount(tasks: BoardTask[]): number {
   return tasks.filter((task) => !isOpen(task.status)).length
 }
@@ -159,4 +202,22 @@ export function suggestTask(
   return groupTasks(tasks, false)
     .flatMap((group) => group.tasks)
     .find((task) => named(task.id) || named(task.jira))
+}
+
+/**
+ * The link to a ticket: the ticket itself when it is written as a web
+ * address, else the workspace's pattern with the id in place of `{id}`.
+ * Nothing when neither gives one.
+ */
+export function ticketLink(ticket: string | undefined, pattern: string | null): string | undefined {
+  if (!ticket) return undefined
+  if (/^https:\/\/\S+$/.test(ticket)) return ticket
+  if (!pattern || !pattern.includes('{id}')) return undefined
+  return pattern.split('{id}').join(encodeURIComponent(ticket))
+}
+
+/** "PR 1454" for a GitHub pull request address, else "PR". */
+export function prLabel(url: string): string {
+  const number = /\/pull\/(\d+)/.exec(url)?.[1]
+  return number ? `PR ${number}` : 'PR'
 }

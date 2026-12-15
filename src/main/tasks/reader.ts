@@ -36,6 +36,7 @@ async function readSubtask(folder: string, fileName: string): Promise<BoardSubta
       title: fileName,
       status: 'unknown',
       file,
+      prs: [],
       problems: [problem ?? 'The file could not be read.']
     }
   }
@@ -49,6 +50,7 @@ async function readSubtask(folder: string, fileName: string): Promise<BoardSubta
     title: parsed.title ?? fileName,
     status: parsed.status ?? 'unknown',
     file,
+    prs: parsed.prs,
     problems
   }
 }
@@ -77,6 +79,18 @@ function statusFromSubtasks(subtasks: BoardSubtask[]): BoardStatus {
 }
 
 /** Reads one task folder. Never throws for what is inside it. */
+/** The local day a folder was made, as YYYY-MM-DD: when the file does not say when the task was opened. */
+async function folderDay(folder: string): Promise<string | undefined> {
+  try {
+    const made = (await stat(folder)).birthtime
+    if (Number.isNaN(made.getTime()) || made.getTime() === 0) return undefined
+    const pad = (n: number): string => String(n).padStart(2, '0')
+    return `${made.getFullYear()}-${pad(made.getMonth() + 1)}-${pad(made.getDate())}`
+  } catch {
+    return undefined
+  }
+}
+
 export async function readTask(folder: string): Promise<BoardTask> {
   const name = basename(folder)
   const problems: string[] = []
@@ -146,6 +160,7 @@ export async function readTask(folder: string): Promise<BoardTask> {
     // The older format has no status on the task itself: it follows the subtasks.
     status: parsed.status ?? statusFromSubtasks(subtasks),
     format: parsed.format,
+    created: parsed.created ?? (await folderDay(folder)),
     updated: parsed.updated,
     jira: parsed.jira,
     prs: parsed.prs,

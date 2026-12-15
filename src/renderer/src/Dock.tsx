@@ -26,6 +26,19 @@ function useScope(): { taskId?: string; step?: string; filtered: boolean } {
   )
 }
 
+/** Claude finished and answered while the thread was not open. */
+export function NewReply(): React.JSX.Element {
+  return (
+    <span
+      data-testid="new-reply"
+      className="inline-flex items-center gap-1 rounded bg-ink px-1.5 text-[11px] font-semibold leading-[18px] text-bg"
+    >
+      <span aria-hidden="true" className="size-1.5 rounded-full bg-bg" />
+      New reply
+    </span>
+  )
+}
+
 /** One thread of the dock. Re-renders only when what it shows changes. */
 const ThreadRow = memo(function ThreadRow({ id }: { id: string }): React.JSX.Element | null {
   const row = useApp(
@@ -35,6 +48,7 @@ const ThreadRow = memo(function ThreadRow({ id }: { id: string }): React.JSX.Ele
       return {
         title: t.title,
         state: t.state,
+        unread: t.unread === true && t.state !== 'waiting',
         taskId: t.taskId,
         stepId: t.stepId,
         lastActivity: t.lastActivity,
@@ -52,6 +66,7 @@ const ThreadRow = memo(function ThreadRow({ id }: { id: string }): React.JSX.Ele
       onClick={() => showThread(id)}
       data-testid="thread-row"
       data-state={row.state}
+      data-unread={row.unread || undefined}
       aria-current={row.open ? 'true' : undefined}
       className={`flex w-full gap-2.5 rounded-lg px-3 py-2.5 text-left shadow-card ${
         need ? 'border border-need bg-need-soft' : 'border border-hair bg-card hover:border-mark'
@@ -65,8 +80,14 @@ const ThreadRow = memo(function ThreadRow({ id }: { id: string }): React.JSX.Ele
         <span
           className={`flex items-center gap-1.5 text-[12px] ${need ? 'text-need-ink' : 'text-quiet'}`}
         >
-          <StateGlyph state={row.state} size={8} />
-          {STATE_LABEL[row.state]}
+          {row.unread ? (
+            <NewReply />
+          ) : (
+            <>
+              <StateGlyph state={row.state} size={8} />
+              {STATE_LABEL[row.state]}
+            </>
+          )}
           {row.lastActivity > 0 && (
             <span className="ml-auto text-quiet" data-testid="thread-row-ago">
               {ago(row.lastActivity, now)}

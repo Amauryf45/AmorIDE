@@ -86,7 +86,9 @@ const MIGRATIONS: string[] = [
      task_id TEXT NOT NULL,
      color TEXT NOT NULL,
      PRIMARY KEY (workspace_id, task_id)
-   ) STRICT;`
+   ) STRICT;`,
+  // How a ticket id becomes a link in this workspace, like https://example.com/browse/{id}.
+  `ALTER TABLE workspaces ADD COLUMN ticket_url TEXT;`
 ]
 
 interface ThreadRow {
@@ -187,6 +189,19 @@ export class Store {
 
   setTasksDir(workspaceId: string, dir: string | null): void {
     this.db.prepare('UPDATE workspaces SET tasks_dir = ? WHERE id = ?').run(dir, workspaceId)
+  }
+
+  /** The link pattern of each workspace's tickets, `{id}` standing for the ticket id. */
+  ticketUrls(): Record<string, string | null> {
+    const rows = this.db.prepare('SELECT id, ticket_url FROM workspaces').all() as {
+      id: string
+      ticket_url: string | null
+    }[]
+    return Object.fromEntries(rows.map((row) => [row.id, row.ticket_url]))
+  }
+
+  setTicketUrl(workspaceId: string, pattern: string | null): void {
+    this.db.prepare('UPDATE workspaces SET ticket_url = ? WHERE id = ?').run(pattern, workspaceId)
   }
 
   /** Every thread, oldest first. */

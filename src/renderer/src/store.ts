@@ -45,6 +45,10 @@ export interface AppState {
   boards: Record<string, TaskBoard>
   /** The colours I gave tasks, per workspace, by task id. */
   colors: Record<string, Record<string, string>>
+  /** How a ticket id becomes a link, per workspace: `{id}` stands for the id. */
+  ticketUrls: Record<string, string | null>
+  /** True while the form for the ticket link is open. */
+  editingTicketUrl: boolean
   home: string
   /** The folder of the last thread started, offered for the next one. */
   folder: string
@@ -72,6 +76,8 @@ export const useApp = create<AppState>()((set) => ({
   fronts: {},
   boards: {},
   colors: {},
+  ticketUrls: {},
+  editingTicketUrl: false,
   home: '',
   folder: '',
   now: Date.now(),
@@ -102,6 +108,10 @@ export function setFront(change: Partial<Front>): void {
     fronts: { ...state.fronts, [state.workspaceId]: { ...frontOf(state), ...change } }
   }))
 }
+
+/** The link to a ticket in the workspace in front, when there is a way to make one. */
+export const ticketUrlOf = (state: AppState): string | null =>
+  state.ticketUrls[state.workspaceId] ?? null
 
 export const useFront = (): Front => useApp(frontOf)
 export const useBoard = (): TaskBoard => useApp(boardOf)

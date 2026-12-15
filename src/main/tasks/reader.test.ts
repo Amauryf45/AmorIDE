@@ -82,8 +82,12 @@ describe('a task in the contract format', () => {
       title: 'Colour tokens',
       status: 'done',
       file: join('subtasks', 't1.1-tokens.md'),
+      prs: ['https://example.com/demo/pull/5'],
       problems: []
     })
+    // A step's PRs are read like the task's, and an older step's from its PR line.
+    const legacy = await readTask(join(fixtures, 'DEMO-102-legacy'))
+    expect(legacy.subtasks[0].prs).toEqual(['https://example.com/demo/pull/3'])
     // The dropped subtask is not work left to do.
     expect(task.progress).toEqual({ done: 1, total: 3 })
   })
@@ -196,6 +200,7 @@ describe('a task that cannot be read well', () => {
         title: 't1-huge.md',
         status: 'unknown',
         file: join('subtasks', 't1-huge.md'),
+        prs: [],
         problems: ['The file is larger than 1 MB.']
       }
     ])

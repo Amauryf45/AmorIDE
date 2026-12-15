@@ -12,6 +12,7 @@ import { Sessions } from './Sessions'
 import { useShortcuts } from './shortcuts'
 import { frontOf, useApp } from './store'
 import { ThreadWindow } from './ThreadWindow'
+import { TicketLinkDialog } from './TicketLinkDialog'
 import { TopBar } from './TopBar'
 
 function App(): React.JSX.Element {
@@ -28,6 +29,7 @@ function App(): React.JSX.Element {
       <ThreadWindow />
       <NewThreadDialog />
       <Palette />
+      <TicketLinkDialog />
     </div>
   )
 }

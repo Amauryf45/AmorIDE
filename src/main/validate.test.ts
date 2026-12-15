@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  checkTicketUrl,
   MAX_IMAGE_BASE64,
   MAX_IMAGES,
   checkColor,
@@ -290,5 +291,21 @@ describe('colours and steps sent by the window (R5)', () => {
         known
       ).stepId
     ).toBeNull()
+  })
+})
+
+describe('checkTicketUrl', () => {
+  it('keeps a web address with {id} in it, and clears on empty', () => {
+    expect(checkTicketUrl(' https://tickets.example.com/browse/{id} ')).toBe(
+      'https://tickets.example.com/browse/{id}'
+    )
+    expect(checkTicketUrl('')).toBeNull()
+    expect(checkTicketUrl(null)).toBeNull()
+  })
+
+  it('refuses an address that is not https, or has no {id}', () => {
+    expect(() => checkTicketUrl('http://tickets.example.com/{id}')).toThrow('https://')
+    expect(() => checkTicketUrl('https://tickets.example.com/browse')).toThrow('{id}')
+    expect(() => checkTicketUrl(42)).toThrow()
   })
 })

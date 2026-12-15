@@ -194,6 +194,22 @@ export function checkColor(value: unknown): string | null {
   return value.toLowerCase()
 }
 
+/**
+ * The link pattern of a workspace's tickets: a web address with `{id}` where
+ * the ticket id goes. Empty clears it.
+ */
+export function checkTicketUrl(value: unknown): string | null {
+  if (value === null) return null
+  if (typeof value !== 'string') throw new Error('The ticket link could not be read.')
+  const pattern = value.trim()
+  if (!pattern) return null
+  if (pattern.length > 500) throw new Error('The ticket link is too long.')
+  if (!/^https:\/\/[^\s]+$/.test(pattern))
+    throw new Error('The ticket link must be a web address starting with https://.')
+  if (!pattern.includes('{id}')) throw new Error('Put {id} in the link where the ticket id goes.')
+  return pattern
+}
+
 /** The name of a thread: trimmed, and cut when it is far too long. */
 export function checkTitle(value: unknown): string {
   if (typeof value !== 'string' || !value.trim()) throw new Error('The thread needs a name.')

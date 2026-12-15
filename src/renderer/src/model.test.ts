@@ -186,6 +186,27 @@ describe('a thread receiving events', () => {
     expect(failed.items.at(-1)).toMatchObject({ kind: 'note', tone: 'error' })
   })
 
+  it('marks the answer of a finished turn as not read, until the thread is seen', () => {
+    const result: ThreadEvent = {
+      kind: 'result',
+      subtype: 'success',
+      isError: false,
+      durationMs: 800,
+      text: 'Done'
+    }
+    expect(threadAfter([]).unread).toBeFalsy()
+    expect(threadAfter([result]).unread).toBe(true)
+    const actions: Action[] = [
+      { type: 'created', id: 't', workspaceId: 'main', cwd: CWD, title: 'Demo' },
+      { type: 'event', id: 't', event: result, at: 1000 },
+      { type: 'seen', id: 't' }
+    ]
+    const seen = actions.reduce(reducer, [])
+    expect(seen[0].unread).toBe(false)
+    // Seeing a thread with nothing new keeps the list as it is.
+    expect(reducer(seen, { type: 'seen', id: 't' })).toBe(seen)
+  })
+
   it('replaces the list of commands when a new one arrives', () => {
     expect(threadAfter([]).commands).toBeUndefined()
     const thread = threadAfter([

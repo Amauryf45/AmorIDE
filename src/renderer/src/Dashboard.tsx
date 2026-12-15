@@ -4,14 +4,100 @@ import type { BoardTask } from '../../shared/types'
 import { openTask, setTasksDir, showThread } from './actions'
 import { colorOf } from './colors'
 import { STATE_LABEL, type ThreadView } from './model'
-import { boardOf, colorsOf, frontOf, useApp, useBoard } from './store'
+import { boardOf, colorsOf, frontOf, ticketUrlOf, useApp, useBoard } from './store'
 import { TaskView } from './TaskView'
-import { TASK_STATUS_LABEL, closedCount, groupTasks, isOpen, mostUrgent } from './tasks-model'
-import { StateGlyph } from './ui'
+import {
+  TASK_SORT_LABEL,
+  TASK_STATUS_LABEL,
+  closedCount,
+  isOpen,
+  mostUrgent,
+  sortTasks,
+  ticketLink,
+  type TaskSort
+} from './tasks-model'
+import { NewReply } from './Dock'
+import { ExternalIcon, StateGlyph } from './ui'
 import { buttonClass, stepStyle } from './styles'
 
 /** Above this many steps, a column shows proportions instead of one block per step. */
 const MAX_BLOCKS = 24
+
+const SORT_KEY = 'amoride.taskSort'
+const SORTS = Object.keys(TASK_SORT_LABEL) as TaskSort[]
+
+/** The order last chosen, kept in this window's storage: a convenience, so a failure just gives the default. */
+function savedSort(): { by: TaskSort; reversed: boolean } {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SORT_KEY) ?? 'null') as {
+      by?: unknown
+      reversed?: unknown
+    } | null
+    if (saved && SORTS.includes(saved.by as TaskSort))
+      return { by: saved.by as TaskSort, reversed: saved.reversed === true }
+  } catch {
+    // No storage, or something unreadable in it: the default order.
+  }
+  return { by: 'status', reversed: false }
+}
+
+/** How the columns are ordered. Clicking the chosen order again turns it around. */
+function SortControl({
+  sort,
+  onChange
+}: {
+  sort: { by: TaskSort; reversed: boolean }
+  onChange: (sort: { by: TaskSort; reversed: boolean }) => void
+}): React.JSX.Element {
+  return (
+    <div
+      role="group"
+      aria-label="Sort the tasks"
+      className="flex items-center gap-1 text-[12.5px] text-quiet"
+    >
+      <span className="mr-1">Sort by</span>
+      <div className="flex rounded-lg border border-hair bg-side p-0.5">
+        {SORTS.map((by) => {
+          const on = sort.by === by
+          return (
+            <button
+              key={by}
+              type="button"
+              aria-pressed={on}
+              title={on ? 'Click again to reverse the order' : undefined}
+              onClick={() => onChange({ by, reversed: on ? !sort.reversed : false })}
+              data-testid="task-sort"
+              data-sort={by}
+              data-reversed={on ? sort.reversed : undefined}
+              className={`flex h-7 items-center gap-1 rounded-md px-2.5 ${
+                on ? 'bg-card font-semibold text-ink shadow-card' : 'hover:text-ink'
+              }`}
+            >
+              {TASK_SORT_LABEL[by]}
+              {on && (
+                <svg
+                  width="11"
+                  height="11"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                  style={{ transform: sort.reversed ? 'rotate(180deg)' : undefined }}
+                >
+                  <path d="M12 5v14M6 13l6 6 6-6" />
+                </svg>
+              )}
+              {on && <span className="sr-only-text">{sort.reversed ? ', reversed' : ''}</span>}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
 
 /** The form that says where the tasks are. */
 export function FolderForm({
@@ -156,6 +242,13 @@ function ThreadsBadge({ threads }: { threads: ThreadView[] }): React.JSX.Element
       </span>
     )
   }
+  if (threads.some((t) => t.unread)) {
+    return (
+      <span data-testid="task-column-state" className="font-sans">
+        <NewReply />
+      </span>
+    )
+  }
   if (urgent === 'running' || urgent === 'background' || urgent === 'error') {
     return (
       <span
@@ -178,9 +271,24 @@ const TaskColumn = memo(function TaskColumn({ task }: { task: BoardTask }): Reac
     )
   )
   const needs = threads.some((t) => t.state === 'waiting')
+  const ticket = ticketLink(task.jira, useApp(ticketUrlOf))
   const { done, total } = task.progress
   return (
-    <div className="flex w-[184px] flex-col gap-2">
+    <div className="relative flex w-[184px] flex-col gap-2">
+      {/* The ticket opens in the browser; the rest of the card opens the task. */}
+      {ticket && (
+        <a
+          href={ticket}
+          target="_blank"
+          rel="noreferrer"
+          title={`Open ${task.jira} in the browser`}
+          data-testid="task-ticket"
+          className="absolute left-[15px] top-[15px] z-[1] inline-flex h-[18px] max-w-[110px] items-center gap-1 rounded px-1 -ml-1 font-mono text-[11px] text-quiet hover:bg-track hover:text-ink"
+        >
+          <span className="truncate">{task.jira}</span>
+          <ExternalIcon />
+        </a>
+      )}
       <button
         type="button"
         onClick={() => openTask(task.folder)}
@@ -195,7 +303,7 @@ const TaskColumn = memo(function TaskColumn({ task }: { task: BoardTask }): Reac
         } ${isOpen(task.status) ? '' : 'opacity-70'}`}
       >
         <span className="flex min-h-[18px] items-center justify-between gap-2 font-mono text-[11px] text-quiet">
-          <span className="truncate">{task.id}</span>
+          <span className={`truncate ${ticket ? 'invisible' : ''}`}>{task.id}</span>
           <ThreadsBadge threads={threads} />
         </span>
         {total > 0 ? (
@@ -233,6 +341,7 @@ const TaskColumn = memo(function TaskColumn({ task }: { task: BoardTask }): Reac
           onClick={() => showThread(thread.id)}
           data-testid="column-thread"
           data-state={thread.state}
+          data-unread={thread.unread || undefined}
           className={`flex h-8 items-center gap-2.5 rounded-[7px] px-2.5 text-left text-[12.5px] ${
             thread.state === 'waiting'
               ? 'border border-need bg-need-soft font-semibold text-need-ink'
@@ -240,7 +349,16 @@ const TaskColumn = memo(function TaskColumn({ task }: { task: BoardTask }): Reac
           }`}
         >
           <StateGlyph state={thread.state} size={8} />
-          <span className="min-w-0 flex-1 truncate">{thread.title}</span>
+          <span className={`min-w-0 flex-1 truncate ${thread.unread ? 'font-bold' : ''}`}>
+            {thread.title}
+          </span>
+          {thread.unread && thread.state !== 'waiting' && (
+            <span
+              title="New reply"
+              data-testid="column-thread-unread"
+              className="size-2 flex-none rounded-full bg-ink"
+            />
+          )}
           <span className="sr-only-text">{STATE_LABEL[thread.state]}</span>
         </button>
       ))}
@@ -267,6 +385,15 @@ export function Dashboard(): React.JSX.Element {
     })
   )
   const [showClosed, setShowClosed] = useState(false)
+  const [sort, setSortState] = useState(savedSort)
+  const setSort = (next: { by: TaskSort; reversed: boolean }): void => {
+    setSortState(next)
+    try {
+      localStorage.setItem(SORT_KEY, JSON.stringify(next))
+    } catch {
+      // Not kept: the order still applies until the window closes.
+    }
+  }
 
   if (board.dir === null) {
     return (
@@ -287,8 +414,22 @@ export function Dashboard(): React.JSX.Element {
     )
   }
 
-  const open = groupTasks(board.tasks, false).flatMap((group) => group.tasks)
-  const shown = showClosed ? groupTasks(board.tasks, true).flatMap((group) => group.tasks) : open
+  const open = sortTasks(
+    board.tasks.filter((t) => isOpen(t.status)),
+    sort.by,
+    sort.reversed
+  )
+  // Closed tasks come after the open ones, in the same order: by last change, that is when they closed.
+  const shown = showClosed
+    ? [
+        ...open,
+        ...sortTasks(
+          board.tasks.filter((t) => !isOpen(t.status)),
+          sort.by,
+          sort.reversed
+        )
+      ]
+    : open
   const closed = closedCount(board.tasks)
   const steps = open.reduce((sum, t) => sum + t.progress.total, 0)
   const stepsDone = open.reduce((sum, t) => sum + t.progress.done, 0)
@@ -318,6 +459,8 @@ export function Dashboard(): React.JSX.Element {
               </span>
             </p>
           </div>
+          <span className="flex-1" />
+          {board.tasks.length > 1 && <SortControl sort={sort} onChange={setSort} />}
         </div>
 
         {changingFolder && (

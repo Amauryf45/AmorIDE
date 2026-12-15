@@ -35,6 +35,7 @@ export function connect(): void {
   connected = true
 
   void window.api.homeDir().then((home) => useApp.setState({ home }))
+  void window.api.ticketUrls().then((ticketUrls) => useApp.setState({ ticketUrls }))
   void window.api.listWorkspaces().then((list) => {
     useApp.setState({ workspaces: list.workspaces, workspaceId: list.activeId })
     for (const workspace of list.workspaces) {
@@ -58,6 +59,9 @@ export function connect(): void {
 
   window.api.onThreadEvent(({ threadId, event }) => {
     dispatch({ type: 'event', id: threadId, event, at: Date.now() })
+    // An answer that arrives in the open window is read as it comes.
+    if (event.kind === 'result' && frontOf(get()).thread === threadId)
+      dispatch({ type: 'seen', id: threadId })
     smokeEvent(threadId, event)
   })
   window.api.onSmokeRun((run) => void smokeRun(run.cwd, run.prompt))
@@ -105,6 +109,7 @@ export function showSessions(show: boolean): void {
 /** Brings a thread up in its window. */
 export function showThread(id: string): void {
   setFront({ thread: id })
+  dispatch({ type: 'seen', id })
 }
 
 export function hideThread(): void {
@@ -438,6 +443,16 @@ export async function setTaskColor(taskId: string, color: string | null): Promis
   } catch {
     const colors = await window.api.taskColors(workspaceId)
     useApp.setState((s) => ({ colors: { ...s.colors, [workspaceId]: colors } }))
+  }
+}
+
+/** Sets the ticket link of the workspace in front; empty clears it. Throws why it was refused. */
+export async function setTicketUrl(pattern: string): Promise<void> {
+  try {
+    const ticketUrls = await window.api.setTicketUrl(get().workspaceId, pattern)
+    useApp.setState({ ticketUrls })
+  } catch (error) {
+    throw new Error(reasonOf(error), { cause: error })
   }
 }
 

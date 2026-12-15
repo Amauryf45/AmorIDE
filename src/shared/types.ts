@@ -69,6 +69,8 @@ export interface BoardSubtask {
   status: BoardStatus
   /** Its file, relative to the task folder. */
   file: string
+  /** The pull requests of this step, as full web addresses. */
+  prs: string[]
   /** What could not be read in this file. Empty when all is well. */
   problems: string[]
 }
@@ -84,6 +86,8 @@ export interface BoardTask {
   folder: string
   /** The file the task was read from, relative to the folder. Missing when there is none. */
   entryFile?: string
+  /** When the task was opened: its `created` field, an older "**Created:**" line, or the day its folder was made. */
+  created?: string
   updated?: string
   jira?: string
   prs: string[]
@@ -347,6 +351,10 @@ export interface AmorApi {
   /** Links a thread to a step of its task by the step's id, or to the whole task with null. */
   linkStep(threadId: string, stepId: string | null): Promise<void>
   /** The colours I gave the tasks of a workspace, by task id. Tasks not in it have their default. */
+  /** Each workspace's ticket link pattern, `{id}` standing for the ticket id. */
+  ticketUrls(): Promise<Record<string, string | null>>
+  /** Sets or clears (null or empty) a workspace's ticket link pattern. Gives all of them back. */
+  setTicketUrl(workspaceId: string, pattern: string | null): Promise<Record<string, string | null>>
   taskColors(workspaceId: string): Promise<Record<string, string>>
   /** Gives a task a colour ("#rrggbb"), or its default back with null. Returns all the colours. */
   setTaskColor(

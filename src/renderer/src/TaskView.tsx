@@ -12,9 +12,9 @@ import {
 } from './actions'
 import { PALETTE, colorOf, defaultColor, inPalette } from './colors'
 import { Prose } from './Prose'
-import { boardOf, colorsOf, frontOf, useApp } from './store'
-import { TASK_STATUS_LABEL } from './tasks-model'
-import { BackIcon, DotsIcon, Kbd, PlusIcon } from './ui'
+import { boardOf, colorsOf, frontOf, ticketUrlOf, useApp } from './store'
+import { TASK_STATUS_LABEL, prLabel, ticketLink } from './tasks-model'
+import { BackIcon, DotsIcon, ExternalIcon, Kbd, PlusIcon } from './ui'
 import { buttonClass, menuContentClass, menuItemClass, stepStyle } from './styles'
 
 /** True when an open dialog or menu should get Esc instead of the task view. */
@@ -37,6 +37,23 @@ function StepsIcon(): React.JSX.Element {
     >
       <path d="M4 6h16M4 12h16M4 18h10" />
     </svg>
+  )
+}
+
+/** A pull request, opened in the browser. */
+function PrLink({ url }: { url: string }): React.JSX.Element {
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer"
+      title={url}
+      data-testid="step-pr"
+      className="inline-flex h-6 items-center gap-1 rounded-md border border-hair bg-card px-2 font-mono text-[11.5px] text-quiet hover:border-mark hover:text-ink"
+    >
+      {prLabel(url)}
+      <ExternalIcon />
+    </a>
   )
 }
 
@@ -252,6 +269,7 @@ export function TaskView(): React.JSX.Element | null {
   const board = useApp(boardOf)
   const task = board.tasks.find((t) => t.folder === front.task)
   const color = useApp((s) => (task ? colorOf(task.id, colorsOf(s)) : '#000000'))
+  const ticketPattern = useApp(ticketUrlOf)
   const counts = useApp(
     useShallow((s) =>
       task
@@ -304,7 +322,11 @@ export function TaskView(): React.JSX.Element | null {
     // The selected step opens at the top of the list, or as high as it can go.
     const list = nav.querySelector<HTMLElement>('[data-steps-list]')
     const picked = nav.querySelector<HTMLElement>('[data-testid="subtask"][aria-pressed="true"]')
-    if (list) list.scrollTop = picked ? picked.offsetTop - 12 : 0
+    if (list) {
+      list.scrollTop = 0
+      if (picked)
+        list.scrollTop = picked.getBoundingClientRect().top - list.getBoundingClientRect().top - 12
+    }
     if (reducedMotion()) return
     const animations = [
       nav.animate(
@@ -410,6 +432,7 @@ export function TaskView(): React.JSX.Element | null {
   if (!task) return null
   const shown = doc?.key === key ? doc : undefined
   const { done, total } = task.progress
+  const ticket = ticketLink(task.jira, ticketPattern)
 
   const later = (open: boolean, delay: number): void => {
     clearTimeout(timer.current)
@@ -582,54 +605,68 @@ export function TaskView(): React.JSX.Element | null {
                       const picked = s.id === front.step
                       const count = counts[index] ?? 0
                       return (
-                        <button
-                          key={s.file}
-                          type="button"
-                          aria-pressed={picked}
-                          onClick={() => pick(s.id)}
-                          data-testid="subtask"
-                          data-fade="frame"
-                          data-status={s.status}
-                          className={`flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left ${
-                            picked
-                              ? 'border-[1.5px] border-ink bg-track'
-                              : 'border border-hair bg-card hover:border-mark'
-                          }`}
-                        >
-                          <span
-                            aria-hidden="true"
-                            ref={(element) => {
-                              squares.current[index] = element
-                            }}
-                            className="mt-0.5 size-4 flex-none"
-                            data-picked={picked}
-                            style={{
-                              ...stepStyle(color, s.status),
-                              transformOrigin: 'top left',
-                              outline: '2px solid transparent',
-                              outlineOffset: 1.5
-                            }}
-                          />
-                          <span data-fade="text" className="flex min-w-0 flex-1 flex-col gap-0.5">
-                            <span className="text-[14px] font-medium leading-[1.35] tracking-[-0.01em]">
-                              {s.title}
-                            </span>
-                            <span className="text-[12px] text-quiet">
-                              <span className="font-mono">{s.id}</span> ·{' '}
-                              {TASK_STATUS_LABEL[s.status]} ·{' '}
-                              {count === 0
-                                ? 'no thread'
-                                : count === 1
-                                  ? '1 thread'
-                                  : `${count} threads`}
-                            </span>
-                            {s.problems.map((problem, i) => (
-                              <span key={i} className="text-[12px] text-err">
-                                {problem}
+                        <div key={s.file} className="relative">
+                          <button
+                            type="button"
+                            aria-pressed={picked}
+                            onClick={() => pick(s.id)}
+                            data-testid="subtask"
+                            data-fade="frame"
+                            data-status={s.status}
+                            className={`flex w-full items-start gap-3 rounded-lg py-2.5 pl-3 text-left ${
+                              s.prs.length > 0 ? 'pr-24' : 'pr-3'
+                            } ${
+                              picked
+                                ? 'border-[1.5px] border-ink bg-track'
+                                : 'border border-hair bg-card hover:border-mark'
+                            }`}
+                          >
+                            <span
+                              aria-hidden="true"
+                              ref={(element) => {
+                                squares.current[index] = element
+                              }}
+                              className="mt-0.5 size-4 flex-none"
+                              data-picked={picked}
+                              style={{
+                                ...stepStyle(color, s.status),
+                                transformOrigin: 'top left',
+                                outline: '2px solid transparent',
+                                outlineOffset: 1.5
+                              }}
+                            />
+                            <span data-fade="text" className="flex min-w-0 flex-1 flex-col gap-0.5">
+                              <span className="text-[14px] font-medium leading-[1.35] tracking-[-0.01em]">
+                                {s.title}
                               </span>
-                            ))}
-                          </span>
-                        </button>
+                              <span className="text-[12px] text-quiet">
+                                <span className="font-mono">{s.id}</span> ·{' '}
+                                {TASK_STATUS_LABEL[s.status]} ·{' '}
+                                {count === 0
+                                  ? 'no thread'
+                                  : count === 1
+                                    ? '1 thread'
+                                    : `${count} threads`}
+                              </span>
+                              {s.problems.map((problem, i) => (
+                                <span key={i} className="text-[12px] text-err">
+                                  {problem}
+                                </span>
+                              ))}
+                            </span>
+                          </button>
+                          {/* Beside the row, not in it: a link opens the browser, the row opens the step. */}
+                          {s.prs.length > 0 && (
+                            <span
+                              data-fade="text"
+                              className="absolute right-2.5 top-2.5 flex flex-col items-end gap-1"
+                            >
+                              {s.prs.map((url) => (
+                                <PrLink key={url} url={url} />
+                              ))}
+                            </span>
+                          )}
+                        </div>
                       )
                     })}
                   </div>
@@ -673,7 +710,31 @@ export function TaskView(): React.JSX.Element | null {
                 </h2>
                 {(task.jira || task.prs.length > 0) && (
                   <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] text-quiet">
-                    {task.jira && <span className="font-mono">Ticket {task.jira}</span>}
+                    {task.jira &&
+                      (ticket ? (
+                        <a
+                          href={ticket}
+                          target="_blank"
+                          rel="noreferrer"
+                          data-testid="task-view-ticket"
+                          className="inline-flex items-center gap-1 font-mono underline underline-offset-2 hover:text-ink"
+                        >
+                          Ticket {task.jira}
+                          <ExternalIcon />
+                        </a>
+                      ) : (
+                        <span className="font-mono">
+                          Ticket {task.jira}{' '}
+                          <button
+                            type="button"
+                            onClick={() => useApp.setState({ editingTicketUrl: true })}
+                            data-testid="ticket-url-set"
+                            className="font-sans underline underline-offset-2 hover:text-ink"
+                          >
+                            make it a link
+                          </button>
+                        </span>
+                      ))}
                     {task.prs.map((url) => (
                       <a
                         key={url}
@@ -712,6 +773,9 @@ export function TaskView(): React.JSX.Element | null {
                   {step ? `Step ${step.id} · ${TASK_STATUS_LABEL[step.status]}` : 'Plan'}
                 </span>
                 {file && <span className="font-mono">{file}</span>}
+                {step?.prs.map((url) => (
+                  <PrLink key={url} url={url} />
+                ))}
                 {step && (
                   <button
                     type="button"

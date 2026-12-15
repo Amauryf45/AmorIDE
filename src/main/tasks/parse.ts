@@ -25,6 +25,7 @@ export interface ParsedFile {
   title?: string
   /** Undefined when the file says nothing about it. */
   status?: BoardStatus
+  created?: string
   updated?: string
   jira?: string
   prs: string[]
@@ -113,6 +114,7 @@ function parseContract(front: Frontmatter): ParsedFile {
     id,
     title: text(data.title) ?? firstHeading(front.body),
     status,
+    created: text(data.created),
     updated: text(data.updated),
     jira: text(data.jira),
     prs,
@@ -164,6 +166,7 @@ function parseLegacy(content: string): ParsedFile {
     format: 'legacy',
     title: firstHeading(content),
     status: statusLine === undefined ? undefined : legacyStatus(statusLine),
+    created: legacyDate(fields.get('created')),
     updated: legacyDate(fields.get('updated')),
     jira: fields.get('ticket')?.trim() || undefined,
     prs: (fields.get('pr') ?? '').match(URL) ?? [],

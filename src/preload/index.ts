@@ -34,6 +34,9 @@ const api: AmorApi = {
   renameThread: (threadId, title) => ipcRenderer.invoke('thread:rename', threadId, title),
   linkThread: (threadId, taskId) => ipcRenderer.invoke('thread:link', threadId, taskId),
   linkStep: (threadId, stepId) => ipcRenderer.invoke('thread:linkStep', threadId, stepId),
+  ticketUrls: () => ipcRenderer.invoke('workspaces:ticketUrls'),
+  setTicketUrl: (workspaceId, pattern) =>
+    ipcRenderer.invoke('workspaces:setTicketUrl', workspaceId, pattern),
   taskColors: (workspaceId) => ipcRenderer.invoke('tasks:colors', workspaceId),
   setTaskColor: (workspaceId, taskId, color) =>
     ipcRenderer.invoke('tasks:setColor', workspaceId, taskId, color),
