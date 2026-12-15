@@ -13,6 +13,7 @@ import {
   isOpen,
   mostUrgent,
   sortTasks,
+  ticketKey,
   ticketLink,
   type TaskSort
 } from './tasks-model'
@@ -273,6 +274,7 @@ const TaskColumn = memo(function TaskColumn({ task }: { task: BoardTask }): Reac
   const needs = threads.some((t) => t.state === 'waiting')
   const pattern = useApp(ticketUrlOf)
   const first = task.jira[0]
+  const firstKey = first === undefined ? undefined : ticketKey(first)
   const ticket = ticketLink(first, pattern)
   const { done, total } = task.progress
   return (
@@ -285,14 +287,14 @@ const TaskColumn = memo(function TaskColumn({ task }: { task: BoardTask }): Reac
           rel="noreferrer"
           title={
             task.jira.length > 1
-              ? `Open ${first} in the browser. All tickets: ${task.jira.join(', ')}`
-              : `Open ${first} in the browser`
+              ? `Open ${firstKey} in the browser. All tickets: ${task.jira.map(ticketKey).join(', ')}`
+              : `Open ${firstKey} in the browser`
           }
           data-testid="task-ticket"
           className="absolute left-[15px] top-[15px] z-[1] inline-flex h-[18px] max-w-[110px] items-center gap-1 rounded px-1 -ml-1 font-mono text-[11px] text-quiet hover:bg-track hover:text-ink"
         >
           <JiraIcon size={11} />
-          <span className="truncate">{first}</span>
+          <span className="truncate">{firstKey}</span>
           {task.jira.length > 1 && (
             <span className="flex-none text-quiet">+{task.jira.length - 1}</span>
           )}

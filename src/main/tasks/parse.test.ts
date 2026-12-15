@@ -66,6 +66,10 @@ describe('a file in the contract format', () => {
     expect(one.jira).toEqual(['DEMO-5'])
     const legacy = parseTaskFile('# Plan\n\n**Ticket:** DEMO-6, DEMO-7 and DEMO-6\n')
     expect(legacy.jira).toEqual(['DEMO-6', 'DEMO-7'])
+    // Web addresses in the line are kept whole, so they open as they are.
+    expect(
+      parseTaskFile('# Plan\n\n**Ticket:** https://tickets.example.com/browse/DEMO-8\n').jira
+    ).toEqual(['https://tickets.example.com/browse/DEMO-8'])
     // A ticket written another way is kept as it is.
     expect(parseTaskFile('# Plan\n\n**Ticket:** see the board\n').jira).toEqual(['see the board'])
   })

@@ -224,6 +224,8 @@ export interface ThreadSummary {
   taskNoteFor: string | null
   /** When something last happened in the thread, in milliseconds since 1970. */
   lastActivity: number
+  /** The permission mode the thread was last in, when one is known. */
+  permissionMode: PermissionModeName | null
 }
 
 /** What comes back from opening a thread kept from an earlier run. */

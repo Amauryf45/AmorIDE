@@ -64,6 +64,12 @@ describe('an approval (T2)', () => {
     await w.send('scenario: approval')
     await w.page.getByText('I wrote hello.txt.').waitFor()
     expect(await w.page.getByTestId('approval').count()).toBe(0)
+
+    // The mode chosen last is where a new thread starts.
+    await w.newThread()
+    expect(await w.page.getByTestId('mode-select').inputValue()).toBe('acceptEdits')
+    // Back to asking first, for the tests after this one.
+    await w.page.getByTestId('mode-select').selectOption('default')
   })
 })
 
@@ -318,6 +324,8 @@ describe('a plan proposed in plan mode (P2)', () => {
     await w.send('scenario: approval')
     await w.page.getByText('I wrote hello.txt.').waitFor()
     expect(await w.page.getByTestId('approval').count()).toBe(0)
+    // Back to asking first, for the tests after this one.
+    await w.page.getByTestId('mode-select').selectOption('default')
   })
 
   it('sends the plan back with what should change', async () => {

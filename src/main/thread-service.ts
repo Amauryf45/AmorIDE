@@ -24,6 +24,16 @@ import { StateTracker } from './backend/state'
 import type { BackendEventSink, ThreadBackend, ThreadEventSink } from './backend/types'
 import type { Store, StoredThread } from './store'
 
+const MODE_NAMES: readonly string[] = [
+  'default',
+  'acceptEdits',
+  'bypassPermissions',
+  'plan',
+  'dontAsk',
+  'auto'
+]
+const isMode = (mode: string): mode is PermissionModeName => MODE_NAMES.includes(mode)
+
 /** States that mean the thread was in the middle of something. */
 const BUSY: readonly ThreadState[] = ['running', 'waiting', 'background', 'interrupted']
 
@@ -75,6 +85,9 @@ export class ThreadService {
     if (this.closing) return
     if (event.kind === 'init') this.store.setSession(threadId, event.sessionId)
     else if (event.kind === 'state') this.store.setLastState(threadId, event.state)
+    // The mode it is in now, however it changed (a choice, or leaving plan mode): it opens again in it.
+    else if (event.kind === 'mode' && isMode(event.mode))
+      this.store.setPermissionMode(threadId, event.mode)
     // A thread started in this run that changes state or ends a turn: this app
     // is the one using its session. What it writes is not a change from outside.
     if (event.kind === 'state' || event.kind === 'result') this.sessionInUse(threadId)
@@ -98,7 +111,8 @@ export class ThreadService {
       taskId: thread.taskId,
       stepId: thread.stepId,
       taskNoteFor: thread.taskNoteFor,
-      lastActivity: thread.updatedAt
+      lastActivity: thread.updatedAt,
+      permissionMode: thread.permissionMode
     }
   }
 
@@ -108,7 +122,12 @@ export class ThreadService {
 
   /** Starts a thread in a workspace. It stays in that workspace for good. */
   async create(request: NewThreadRequest): Promise<string> {
-    const { workspaceId, taskId, stepId, ...options } = request
+    const { workspaceId, taskId, stepId, ...asked } = request
+    // A new thread starts in the mode I last chose, unless the request says otherwise.
+    const options = {
+      ...asked,
+      permissionMode: asked.permissionMode ?? this.store.defaultMode() ?? undefined
+    }
     const id = randomUUID()
     this.store.addThread({
       id,
@@ -125,6 +144,7 @@ export class ThreadService {
       this.store.removeThread(id)
       throw error
     }
+    if (options.permissionMode) this.store.setPermissionMode(id, options.permissionMode)
     this.awake.add(id)
     return id
   }
@@ -166,7 +186,13 @@ export class ThreadService {
       if (!opening) {
         opening = this.backend
           .start(
-            { cwd: thread.cwd, title: thread.title, resume: thread.sessionId ?? undefined },
+            {
+              cwd: thread.cwd,
+              title: thread.title,
+              resume: thread.sessionId ?? undefined,
+              // It opens again in the mode it was last in.
+              permissionMode: thread.permissionMode ?? undefined
+            },
             threadId
           )
           .then(() => {
@@ -296,8 +322,11 @@ export class ThreadService {
     return this.backend.stopTask(this.mustBeAwake(threadId), taskId)
   }
 
-  setPermissionMode(threadId: string, mode: PermissionModeName): Promise<void> {
-    return this.backend.setPermissionMode(this.mustBeAwake(threadId), mode)
+  async setPermissionMode(threadId: string, mode: PermissionModeName): Promise<void> {
+    await this.backend.setPermissionMode(this.mustBeAwake(threadId), mode)
+    this.store.setPermissionMode(threadId, mode)
+    // Plan mode is for one piece of work: it does not become where new threads start.
+    if (mode !== 'plan') this.store.setDefaultMode(mode)
   }
 
   resolveApproval(threadId: string, requestId: string, decision: ApprovalDecision): void {

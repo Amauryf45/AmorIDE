@@ -12,6 +12,7 @@ import {
   taskNote,
   taskOptions,
   taskToTell,
+  ticketKey,
   ticketLink,
   threadsOf,
   type LinkedThread
@@ -349,6 +350,12 @@ describe('links to a ticket and to a pull request', () => {
   it('gives nothing without a ticket or a pattern', () => {
     expect(ticketLink(undefined, pattern)).toBeUndefined()
     expect(ticketLink('DEMO-1', null)).toBeUndefined()
+  })
+
+  it('names a ticket written as a web address by its key', () => {
+    expect(ticketKey('https://tickets.example.com/browse/DEMO-12')).toBe('DEMO-12')
+    expect(ticketKey('DEMO-12')).toBe('DEMO-12')
+    expect(ticketKey('https://tickets.example.com/item/abc')).toBe('tickets.example.com/item/abc')
   })
 
   it('names a pull request by its number', () => {

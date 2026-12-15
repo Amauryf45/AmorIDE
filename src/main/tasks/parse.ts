@@ -82,10 +82,15 @@ function text(value: unknown): string | undefined {
 
 const URL = /https?:\/\/[^\s)>\]]+/g
 
-/** "A8-13137, A8-13138" or "A8-1 and A8-2": every ticket key in a line, else the line as one ticket. */
+/**
+ * The tickets of an older "**Ticket:**" line: its web addresses when it has
+ * some, else every ticket key in it ("A8-1, A8-2"), else the line as one ticket.
+ */
 function ticketsInLine(line: string | undefined): string[] {
   const value = line?.trim()
   if (!value) return []
+  const links = value.match(URL)
+  if (links) return [...new Set(links)]
   const keys = value.match(/[A-Z][A-Z0-9]+-\d+/g)
   return keys ? [...new Set(keys)] : [value]
 }

@@ -624,8 +624,8 @@ export function reducer(threads: ThreadView[], action: Action): ThreadView[] {
       const known = new Set(threads.map((thread) => thread.id))
       const added = action.threads
         .filter((summary) => !known.has(summary.id))
-        .map((summary) =>
-          emptyThread({
+        .map((summary) => {
+          const thread = emptyThread({
             id: summary.id,
             workspaceId: summary.workspaceId,
             cwd: summary.cwd,
@@ -637,7 +637,9 @@ export function reducer(threads: ThreadView[], action: Action): ThreadView[] {
             loaded: false,
             lastActivity: summary.lastActivity
           })
-        )
+          // The mode it was last in shows before its first turn reports one.
+          return summary.permissionMode ? withMode(thread, summary.permissionMode) : thread
+        })
       return [...threads, ...added]
     }
     case 'opened':

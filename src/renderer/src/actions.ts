@@ -179,6 +179,11 @@ export async function startThread(cwd: string): Promise<void> {
   dispatch({ type: 'created', id, workspaceId, cwd, title, taskId, stepId, at: Date.now() })
   useApp.setState({ newThread: null, folder: cwd })
   showThread(id)
+  // It starts in the mode chosen last: show it before the first turn reports it.
+  void window.api.listThreads().then((all) => {
+    const mode = all.find((summary) => summary.id === id)?.permissionMode
+    if (mode) dispatch({ type: 'mode', id, mode })
+  })
 }
 
 /** Puts a thread the main process just made into the list, without opening it. */

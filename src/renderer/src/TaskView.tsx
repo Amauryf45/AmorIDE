@@ -13,7 +13,7 @@ import {
 import { PALETTE, colorOf, defaultColor, inPalette } from './colors'
 import { Prose } from './Prose'
 import { boardOf, colorsOf, frontOf, ticketUrlOf, useApp } from './store'
-import { TASK_STATUS_LABEL, prLabel, ticketLink } from './tasks-model'
+import { TASK_STATUS_LABEL, prLabel, ticketKey, ticketLink } from './tasks-model'
 import { BackIcon, DotsIcon, JiraIcon, Kbd, PlusIcon, PullRequestIcon } from './ui'
 import { buttonClass, menuContentClass, menuItemClass, stepStyle } from './styles'
 
@@ -721,12 +721,12 @@ export function TaskView(): React.JSX.Element | null {
                           href={url}
                           target="_blank"
                           rel="noreferrer"
-                          title={`Open ${id} in the browser`}
+                          title={`Open ${ticketKey(id)} in the browser`}
                           data-testid="task-view-ticket"
                           className={chipClass}
                         >
                           <JiraIcon />
-                          {id}
+                          {ticketKey(id)}
                         </a>
                       ) : (
                         <span
@@ -738,14 +738,17 @@ export function TaskView(): React.JSX.Element | null {
                         </span>
                       )
                     })}
-                    {task.jira.length > 0 && !ticketPattern && (
+                    {task.jira.some((id) => !ticketLink(id, ticketPattern)) && (
                       <button
                         type="button"
                         onClick={() => useApp.setState({ editingTicketUrl: true })}
                         data-testid="ticket-url-set"
                         className="font-sans text-[12px] underline underline-offset-2 hover:text-ink"
                       >
-                        make {task.jira.length > 1 ? 'them links' : 'it a link'}
+                        make{' '}
+                        {task.jira.filter((id) => !ticketLink(id, ticketPattern)).length > 1
+                          ? 'them links'
+                          : 'it a link'}
                       </button>
                     )}
                     {/* The plan shows the task's PRs; a step shows only its own. */}

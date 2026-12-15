@@ -62,7 +62,8 @@ describe('a thread that is created', () => {
         taskId: null,
         stepId: null,
         taskNoteFor: null,
-        lastActivity: expect.any(Number)
+        lastActivity: expect.any(Number),
+        permissionMode: null
       }
     ])
     expect(store.thread(id)).toMatchObject({ workspaceId: 'main', sessionId: null })
@@ -115,7 +116,8 @@ describe('after a restart (T6)', () => {
         taskId: null,
         stepId: null,
         taskNoteFor: null,
-        lastActivity: expect.any(Number)
+        lastActivity: expect.any(Number),
+        permissionMode: null
       }
     ])
   })
@@ -361,7 +363,8 @@ describe('sessions made in VS Code or a terminal', () => {
       awake: false,
       taskId: null,
       // Last active when the session was, not when it was brought in.
-      lastActivity: Date.UTC(2026, 10, 19, 9, 0, 0)
+      lastActivity: Date.UTC(2026, 10, 19, 9, 0, 0),
+      permissionMode: null
     })
     // Nothing was started, so nothing was sent.
     expect(seen).toEqual([])
@@ -520,5 +523,42 @@ describe('the step of a thread (R5)', () => {
     second.service.linkStep(id, 't1.3')
     expect(second.service.list()).toMatchObject([{ id, stepId: 't1.3', awake: false }])
     expect(() => second.service.linkStep('nope', 't1.1')).toThrow('no longer in the list')
+  })
+})
+
+describe('the permission mode', () => {
+  const initOf = (seen: [string, ThreadEvent][], threadId: string): ThreadEvent | undefined =>
+    seen.filter(([id, event]) => id === threadId && event.kind === 'init').at(-1)?.[1]
+
+  it('is kept for the thread, which opens again in it, and new threads start in it', async () => {
+    const store = new Store(':memory:')
+    const before = run(store)
+    const first = await before.service.create(demo)
+    await before.service.setPermissionMode(first, 'auto')
+    expect(store.thread(first)?.permissionMode).toBe('auto')
+    before.service.closeAll()
+
+    // After a restart, opened again: it starts in auto, not in the default mode.
+    const { service, seen, until } = run(store)
+    await service.open(first)
+    service.send(first, 'hello', [])
+    await until('a turn', () => initOf(seen, first) !== undefined)
+    expect(initOf(seen, first)).toMatchObject({ permissionMode: 'auto' })
+
+    // A new thread starts in the mode chosen last.
+    const second = await service.create(demo)
+    service.send(second, 'hello', [])
+    await until('a turn', () => initOf(seen, second) !== undefined)
+    expect(initOf(seen, second)).toMatchObject({ permissionMode: 'auto' })
+  })
+
+  it('does not make plan mode where new threads start', async () => {
+    const store = new Store(':memory:')
+    const { service } = run(store)
+    const id = await service.create(demo)
+    await service.setPermissionMode(id, 'acceptEdits')
+    await service.setPermissionMode(id, 'plan')
+    expect(store.thread(id)?.permissionMode).toBe('plan')
+    expect(store.defaultMode()).toBe('acceptEdits')
   })
 })

@@ -405,7 +405,8 @@ describe('threads kept from an earlier run', () => {
         taskId: 'DEMO-7',
         stepId: null,
         taskNoteFor: 'DEMO-7',
-        lastActivity: 5000
+        lastActivity: 5000,
+        permissionMode: null
       },
       {
         id: 't',
@@ -417,7 +418,8 @@ describe('threads kept from an earlier run', () => {
         taskId: null,
         stepId: null,
         taskNoteFor: null,
-        lastActivity: 6000
+        lastActivity: 6000,
+        permissionMode: null
       }
     ]
   }
@@ -709,7 +711,8 @@ describe('the name and the last activity of a thread', () => {
             state: 'idle',
             awake: false,
             taskId: null,
-            lastActivity: 7000
+            lastActivity: 7000,
+            permissionMode: null
           }
         ]
       } as Action
@@ -813,7 +816,8 @@ describe('telling Claude about the task of a thread', () => {
             taskId: 'DEMO-7',
             stepId: null,
             taskNoteFor: 'DEMO-7',
-            lastActivity: 1
+            lastActivity: 1,
+            permissionMode: null
           }
         ]
       } as Action
@@ -841,7 +845,8 @@ describe('a thread whose session changed outside the app', () => {
         taskId: null,
         stepId: null,
         taskNoteFor: null,
-        lastActivity: 1
+        lastActivity: 1,
+        permissionMode: null
       }
     ]
   }

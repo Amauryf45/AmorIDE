@@ -6,7 +6,7 @@
 // points to it by session id.
 
 import { DatabaseSync } from 'node:sqlite'
-import type { ThreadState, Workspace } from '../shared/types'
+import type { PermissionModeName, ThreadState, Workspace } from '../shared/types'
 
 export interface StoredThread {
   id: string
@@ -25,6 +25,8 @@ export interface StoredThread {
    * it is the linked task, the question is not asked again.
    */
   taskNoteFor: string | null
+  /** The permission mode the thread was last in. Null when none was ever seen. */
+  permissionMode: PermissionModeName | null
   /** The state the thread was last known to be in. */
   lastState: ThreadState
   createdAt: number
@@ -88,7 +90,9 @@ const MIGRATIONS: string[] = [
      PRIMARY KEY (workspace_id, task_id)
    ) STRICT;`,
   // How a ticket id becomes a link in this workspace, like https://example.com/browse/{id}.
-  `ALTER TABLE workspaces ADD COLUMN ticket_url TEXT;`
+  `ALTER TABLE workspaces ADD COLUMN ticket_url TEXT;`,
+  // The permission mode a thread was last in, so it opens again in it.
+  `ALTER TABLE threads ADD COLUMN permission_mode TEXT;`
 ]
 
 interface ThreadRow {
@@ -100,6 +104,7 @@ interface ThreadRow {
   task_id: string | null
   step_id: string | null
   task_note_for: string | null
+  permission_mode: string | null
   last_state: string
   created_at: number
   updated_at: number
@@ -115,6 +120,7 @@ function fromRow(row: ThreadRow): StoredThread {
     taskId: row.task_id,
     stepId: row.step_id,
     taskNoteFor: row.task_note_for,
+    permissionMode: row.permission_mode as PermissionModeName | null,
     lastState: row.last_state as ThreadState,
     createdAt: row.created_at,
     updatedAt: row.updated_at
@@ -320,6 +326,26 @@ export class Store {
    * Remembers that the question about telling Claude was answered for this
    * task. Answering is not the thread doing something: the time is left alone.
    */
+  setPermissionMode(id: string, mode: PermissionModeName): void {
+    this.db.prepare('UPDATE threads SET permission_mode = ? WHERE id = ?').run(mode, id)
+  }
+
+  /** The mode I last chose for a thread: new threads start in it. */
+  defaultMode(): PermissionModeName | null {
+    const row = this.db.prepare("SELECT value FROM settings WHERE key = 'default_mode'").get() as
+      { value: string } | undefined
+    return (row?.value as PermissionModeName | undefined) ?? null
+  }
+
+  setDefaultMode(mode: PermissionModeName): void {
+    this.db
+      .prepare(
+        `INSERT INTO settings (key, value) VALUES ('default_mode', ?)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value`
+      )
+      .run(mode)
+  }
+
   setTaskNoteFor(id: string, taskId: string): void {
     this.db.prepare('UPDATE threads SET task_note_for = ? WHERE id = ?').run(taskId, id)
   }

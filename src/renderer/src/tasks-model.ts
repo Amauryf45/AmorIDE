@@ -201,7 +201,7 @@ export function suggestTask(
   }
   return groupTasks(tasks, false)
     .flatMap((group) => group.tasks)
-    .find((task) => named(task.id) || task.jira.some(named))
+    .find((task) => named(task.id) || task.jira.some((ticket) => named(ticketKey(ticket))))
 }
 
 /**
@@ -214,6 +214,15 @@ export function ticketLink(ticket: string | undefined, pattern: string | null): 
   if (/^https:\/\/\S+$/.test(ticket)) return ticket
   if (!pattern || !pattern.includes('{id}')) return undefined
   return pattern.split('{id}').join(encodeURIComponent(ticket))
+}
+
+/**
+ * How a ticket is named on screen: its key ("A8-19470") when it is written
+ * as a web address with a key in it, else as it is written.
+ */
+export function ticketKey(ticket: string): string {
+  if (!/^https?:\/\//.test(ticket)) return ticket
+  return /[A-Z][A-Z0-9]+-\d+/.exec(ticket)?.[0] ?? ticket.replace(/^https?:\/\//, '')
 }
 
 /** "PR 1454" for a GitHub pull request address, else "PR". */
