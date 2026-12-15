@@ -65,6 +65,7 @@ const ThreadRow = memo(function ThreadRow({ id }: { id: string }): React.JSX.Ele
       type="button"
       onClick={() => showThread(id)}
       data-testid="thread-row"
+      data-thread-id={id}
       data-state={row.state}
       data-unread={row.unread || undefined}
       aria-current={row.open ? 'true' : undefined}
@@ -117,6 +118,8 @@ export function Dock(): React.JSX.Element {
             (!scope.filtered ||
               (t.taskId === scope.taskId && (scope.step === undefined || t.stepId === scope.step)))
         )
+        // The one used last on top. Ties (threads never used in this window) keep their order.
+        .sort((a, b) => b.lastActivity - a.lastActivity)
         .map((t) => t.id)
     )
   )

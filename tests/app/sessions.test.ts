@@ -192,11 +192,12 @@ describe('after a restart', () => {
     await w.app.close()
     w = await launch(userData)
     await threads().first().waitFor()
-    expect(await threads().locator('.thread-title').allInnerTexts()).toEqual([
-      'Fix the login page',
+    // All still there (the dock puts the one used last first).
+    expect((await threads().locator('.thread-title').allInnerTexts()).sort()).toEqual([
       'A very long refactoring',
-      'Still open in the editor',
-      'An earlier conversation'
+      'An earlier conversation',
+      'Fix the login page',
+      'Still open in the editor'
     ])
     await w.page.getByTestId('show-unsorted').click()
     await w.page.getByTestId('sessions-empty').waitFor()

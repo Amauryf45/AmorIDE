@@ -346,16 +346,19 @@ describe('a plan proposed in plan mode (P2)', () => {
 
 describe('the message box', () => {
   it('keeps what is written in each thread apart, and gives it back when I come back', async () => {
+    // By thread id: the dock reorders as threads are used.
+    const rowOf = async (): Promise<ReturnType<typeof w.page.locator>> => {
+      const id = await w.page.getByTestId('thread-window').getAttribute('data-thread-id')
+      return w.page.locator(`[data-testid="thread-row"][data-thread-id="${id}"]`)
+    }
     await w.newThread()
     await w.input.fill('half a thought for the first thread')
-    // By position: a locator is looked up again at each use, and "last" would move.
-    const rows = w.page.getByTestId('thread-row')
-    const first = rows.nth((await rows.count()) - 1)
+    const first = await rowOf()
 
     await w.newThread()
     expect(await w.input.inputValue()).toBe('')
     await w.input.fill('for the second')
-    const second = rows.nth((await rows.count()) - 1)
+    const second = await rowOf()
 
     await w.closeWindow()
     await first.click()
@@ -382,7 +385,7 @@ describe('the thread window', () => {
     await w.page.keyboard.press('Escape')
     await w.page.getByTestId('thread-window').waitFor({ state: 'detached' })
     // Still working, as the dock says.
-    const row = w.page.getByTestId('thread-row').last()
+    const row = w.page.getByTestId('thread-row').first()
     expect(await row.getAttribute('data-state')).toBe('running')
     await row.click()
     await w.page.getByTestId('stop').click()

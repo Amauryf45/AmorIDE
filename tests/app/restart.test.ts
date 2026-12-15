@@ -55,9 +55,10 @@ describe('the thread list across restarts (T6)', () => {
     // The app is closed in the middle of the turn.
     win = await restart()
     await rows(win).nth(1).waitFor()
-    expect(await rows(win).nth(1).getAttribute('data-state')).toBe('interrupted')
+    // The one used last comes first in the dock.
+    expect(await rows(win).first().getAttribute('data-state')).toBe('interrupted')
 
-    await rows(win).nth(1).click()
+    await rows(win).first().click()
     await win.page.getByTestId('resume').waitFor()
     expect(await win.state()).toBe('interrupted')
     // Nothing can be typed into a thread that is not open yet.
@@ -81,7 +82,9 @@ describe('the thread list across restarts (T6)', () => {
     await rows(win).nth(1).waitFor()
     expect(await rows(win).count()).toBe(2)
     // The second one was resumed before the last restart: it is no longer interrupted.
-    expect(await rows(win).nth(1).getAttribute('data-state')).toBe('idle')
+    expect(
+      await rows(win).evaluateAll((all) => all.map((row) => row.getAttribute('data-state')))
+    ).toEqual(['idle', 'idle'])
 
     await rows(win).first().click()
     await win.page.getByText('Resumed here.').waitFor()

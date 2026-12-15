@@ -1,8 +1,8 @@
 import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, shell } from 'electron'
 import type { IpcMainEvent, IpcMainInvokeEvent } from 'electron'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, mkdtempSync } from 'node:fs'
 import { lstat } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { PermissionModeName, SmokeReport, SmokeRun } from '../shared/types'
 import { FakeBackend } from './backend/fake'
@@ -61,7 +61,14 @@ if (hideWindow) powerSaveBlocker.start('prevent-app-suspension')
  * is called: the threads I use every day are the same in both.
  */
 const dataDir = process.env.AMORIDE_USER_DATA
-app.setPath('userData', dataDir ?? join(app.getPath('appData'), 'amoride'))
+app.setPath(
+  'userData',
+  dataDir ??
+    // The fake backend (tests, trying scenarios) never touches the real data, nor waits on the app using it.
+    (useFake
+      ? mkdtempSync(join(tmpdir(), 'amoride-fake-'))
+      : join(app.getPath('appData'), 'amoride'))
+)
 
 // One AmorIDE at a time on the same data: two would write the same store and
 // resume the same Claude sessions. The one already open comes to the front.
@@ -316,6 +323,9 @@ function createWindow(): void {
 }
 
 void app.whenReady().then(() => {
+  // In development the Dock would show Electron's own icon: show AmorIDE's.
+  if (!app.isPackaged && process.platform === 'darwin' && !hideWindow)
+    app.dock?.setIcon(join(app.getAppPath(), 'resources', 'icon.png'))
   registerIpc()
   createWindow()
 
