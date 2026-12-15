@@ -8,7 +8,7 @@ updated: 2026-12-09
 # Plan: AmorIDE
 
 **Spec:** [spec.md](spec.md)
-**Status of this plan:** confirmed by Amaury on 2026-12-08 (stack, chat parity split, M0 budget, name). Written in the second brain repo and moved here on 2026-12-09. M0 ran on 2026-12-08 and 2026-12-09. Seven of the nine questions pass and two are partly answered (the logged-out case was not seen, and the packaged app has no terminal yet), with no negative result; the detail is in [m0-findings.md](m0-findings.md). Checkpoint A: Go, decided by Amaury on 2026-12-09. M1 is the current milestone, one file per task under [subtasks/](subtasks/). The `/` menu, planned for Checkpoint B, was built on 2026-12-09 at Amaury's request.
+**Status of this plan:** confirmed by Amaury on 2026-12-08 (stack, chat parity split, M0 budget, name). Written in the second brain repo and moved here on 2026-12-09. M0 ran on 2026-12-08 and 2026-12-09. Seven of the nine questions pass and two are partly answered (the logged-out case was not seen, and the packaged app has no terminal yet), with no negative result; the detail is in [m0-findings.md](m0-findings.md). Checkpoint A: Go, decided by Amaury on 2026-12-09. M1 is done (exit day 2026-12-15) and M2 is the current milestone, one file per task under [subtasks/](subtasks/). The `/` menu, planned for Checkpoint B, was built on 2026-12-09 at Amaury's request.
 
 This file and the files under `subtasks/` follow the task contract of spec section 7 (frontmatter), so the IDE can later show its own plan.
 
@@ -140,21 +140,28 @@ Exit: Amaury runs one normal work day of threads in the app.
 
 **Checkpoint B.** Continue to M2, or stop here and keep a "thread and task cockpit" beside VS Code. Also decide the open parity items.
 
+**Checkpoint B: continue to M2, decided by Amaury on 2026-12-15** after the exit day. He moves to the app gradually: rebuilding and relaunching during development is what keeps it from being fluid, so M2 starts with an installed app that only changes when he updates it (2.0). Parity items settled: `@` file mentions and the todo list display join M2 (2.10, 2.11), with two items from the parked list (2.12, 2.13).
+
 ### M2: Files and terminals
 
 Goal: VS Code is no longer needed during a work day.
 
-| #   | Task                                                                                   | Size | Criteria          |
-| --- | -------------------------------------------------------------------------------------- | ---- | ----------------- |
-| 2.1 | File tree: lazy, ignores what `.gitignore` ignores, updates on change                  | M    |                   |
-| 2.2 | Read-only viewer with tabs, highlighting and in-file search                            | M    | F2                |
-| 2.3 | Markdown rendered by default, raw toggle, working relative links and images            | M    | R1                |
-| 2.4 | Search across the workspace                                                            | M    | F2                |
-| 2.5 | File paths in chat are clickable; reveal in Finder                                     | M    | F1                |
-| 2.6 | Terminals: several per workspace, each knowing its current folder                      | L    |                   |
-| 2.7 | "Send to terminal": typed, not run; adds `cd` when the folder differs; multi-line safe | M    | C1                |
-| 2.8 | Placeholder fields; values never stored or logged by the IDE                           | M    | C2                |
-| 2.9 | Second brain: a rule fixing the placeholder convention                                 | S    | Needs Amaury's go |
+| #    | Task                                                                                     | Size | Criteria           |
+| ---- | ---------------------------------------------------------------------------------------- | ---- | ------------------ |
+| 2.0  | Installed app: `npm run install:app` puts AmorIDE in ~/Applications; same data as dev    | S    |                    |
+| 2.1  | File tree: lazy, ignores what `.gitignore` ignores, updates on change                    | M    |                    |
+| 2.2  | Read-only viewer with tabs, highlighting and in-file search                              | M    | F2                 |
+| 2.3  | Markdown rendered by default, raw toggle, working relative links and images              | M    | R1                 |
+| 2.4  | Search across the workspace                                                              | M    | F2                 |
+| 2.5  | File paths in chat are clickable; reveal in Finder                                       | M    | F1                 |
+| 2.6  | Terminals: several per workspace, each knowing its current folder                        | L    |                    |
+| 2.7  | "Send to terminal": typed, not run; adds `cd` when the folder differs; multi-line safe   | M    | C1                 |
+| 2.8  | Placeholder fields; values never stored or logged by the IDE                             | M    | C2                 |
+| 2.9  | Second brain: a rule fixing the placeholder convention                                   | S    | Needs Amaury's go  |
+| 2.10 | `@` file mentions in the message box, from the thread's folder                           | M    | Parity (section 5) |
+| 2.11 | Claude's todo list shown in the thread window                                            | S    | Parity (section 5) |
+| 2.12 | "New reply" marks survive a restart                                                      | S    |                    |
+| 2.13 | macOS notifications when a thread needs me or answers while the app is in the background | M    |                    |
 
 Known limit of 2.8: once typed into the terminal, a value lands in the shell's own history like any typed command. The IDE cannot prevent that; a shell setting can.
 
@@ -181,7 +188,7 @@ Exit: two weeks of daily use with VS Code closed. Then R1 is done.
 The spec has no criteria for things the VS Code tab does today and Amaury's skills rely on. A chat that cannot show them is not a daily driver. Proposed split:
 
 - **Must have in M1 (task 1.6):** Claude's questions to me (the option dialogs many skills use), plan mode with its approval, switching permission mode, pasting an image, slash commands and skills typed as text, a visible list of what a subagent or background task is doing.
-- **Decide at Checkpoint B:** a picker for `@` file mentions, a slash-command menu, the todo list display.
+- **Decided at Checkpoint B (2026-12-15):** `@` file mentions and the todo list display go in M2 (2.10, 2.11); the slash-command menu was built in M1.
 - **Already non-goals:** rewind, cost and context display.
 
 Confirmed 2026-12-08. The must-haves are criteria P1 to P6 in spec section 4.

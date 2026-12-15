@@ -55,9 +55,20 @@ const hideWindow = !app.isPackaged && process.env.AMORIDE_HIDE_WINDOW === '1'
 // fire seconds late, and a test that waits on them stalls. Not during tests.
 if (hideWindow) powerSaveBlocker.start('prevent-app-suspension')
 
-/** AMORIDE_USER_DATA puts everything the app keeps in another folder, for tests. */
+/**
+ * AMORIDE_USER_DATA puts everything the app keeps in another folder, for tests.
+ * Otherwise the installed app and `npm run dev` share one folder, whatever each
+ * is called: the threads I use every day are the same in both.
+ */
 const dataDir = process.env.AMORIDE_USER_DATA
-if (dataDir) app.setPath('userData', dataDir)
+app.setPath('userData', dataDir ?? join(app.getPath('appData'), 'amoride'))
+
+// One AmorIDE at a time on the same data: two would write the same store and
+// resume the same Claude sessions. The one already open comes to the front.
+if (!app.requestSingleInstanceLock()) {
+  console.error('AmorIDE is already open on this data: quit it first.')
+  process.exit(0)
+}
 
 /**
  * The thread list is kept in a file in the app's own data folder. Two cases
@@ -315,6 +326,13 @@ void app.whenReady().then(() => {
 
 // One window, and the conversation on screen lives in it: closing it quits the app,
 // on macOS too. The thread list is kept and comes back at the next start.
+app.on('second-instance', () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+})
+
 app.on('window-all-closed', () => app.quit())
 
 let shutDownDone = false

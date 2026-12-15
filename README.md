@@ -2,7 +2,7 @@
 
 A personal desktop IDE built around Claude threads: threads with live state, a task board, terminals, file navigation.
 
-**Status:** M1 (threads and task board) in progress since 2026-12-09. The M0 spike answered the feasibility questions; its findings are in [docs/m0-findings.md](docs/m0-findings.md). The plan is in [docs/plan.md](docs/plan.md), with one file per task under [docs/subtasks/](docs/subtasks/).
+**Status:** M1 (threads and task board) done on 2026-12-15; M2 (files and terminals) in progress. The M0 spike answered the feasibility questions; its findings are in [docs/m0-findings.md](docs/m0-findings.md). The plan is in [docs/plan.md](docs/plan.md), with one file per task under [docs/subtasks/](docs/subtasks/).
 
 ## Run
 
@@ -10,6 +10,14 @@ A personal desktop IDE built around Claude threads: threads with live state, a t
 npm install
 npm run dev
 ```
+
+## Use it every day
+
+```bash
+npm run install:app   # quit the installed app first
+```
+
+Builds AmorIDE and puts it in `~/Applications`, signed ad hoc for this Mac. It only changes when this is run again, so work in progress never breaks it. It shares its data (threads, tasks folders, colours) with `npm run dev`, and only one of the two runs at a time: opening the second brings the first to the front. After a change that adds a store migration, run `install:app` again before opening the installed app: an older app refuses a store a newer one has changed.
 
 Threads run through the Claude Agent SDK, which starts Claude Code as a subprocess. Login is handled by Claude Code itself (run `claude` once and log in). The app never reads or stores credentials.
 
