@@ -47,6 +47,8 @@ const SAFE_GIT = [
   '-c',
   'core.pager=cat',
   '-c',
+  'core.attributesFile=/dev/null',
+  '-c',
   'diff.external=',
   '-c',
   'core.askPass=',
@@ -188,6 +190,7 @@ export class FileService {
     const exclude = globsOf(options.exclude)
     const result = await git(real, [
       'grep',
+      '--no-textconv',
       '--untracked',
       '--exclude-standard',
       '-n',

@@ -78,6 +78,10 @@ describe('the text typed for a command', () => {
     expect(typedCommand(sneaky, '/a', '/a')).toBe('\x1b[200~echo hi[201~rm -rf ~/x\n\tok\x1b[201~')
   })
 
+  it('drops escape codes from the folder of the cd too', () => {
+    expect(typedCommand('ls', '/a', '/b\x1b[201~x')).toBe("\x1b[200~cd '/b[201~x' && ls\x1b[201~")
+  })
+
   it('starts with a cd when the terminal is in another folder', () => {
     expect(typedCommand('npm test', '/a', "/b/it's here")).toBe(
       "\x1b[200~cd '/b/it'\\''s here' && npm test\x1b[201~"

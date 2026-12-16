@@ -92,7 +92,8 @@ export function typedCommand(
   const text = withoutControls(command.replace(/\r\n?/g, '\n')).replace(/\n+$/, '')
   const quote = (path: string): string => `'${path.replace(/'/g, `'\\''`)}'`
   const withCd = to && from !== to ? `cd ${quote(to)} && ${text}` : text
-  return PASTE_START + withCd + PASTE_END
+  // Cleaned whole: a folder name can hold control characters too.
+  return PASTE_START + withoutControls(withCd) + PASTE_END
 }
 
 export class TerminalService {
