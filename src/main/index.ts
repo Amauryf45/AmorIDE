@@ -22,6 +22,7 @@ import type { ThreadEventSink } from './backend/types'
 import { Store } from './store'
 import { TaskService } from './task-service'
 import { FileService } from './files'
+import { loginPathReady } from './shell-path'
 import { TerminalService } from './terminals'
 import { ThreadService, type Attention } from './thread-service'
 import {
@@ -493,7 +494,12 @@ void app.whenReady().then(() => {
     try {
       const path = new URL(request.url).searchParams.get('path') ?? ''
       if (!IMAGE.has(extname(path).toLowerCase())) return new Response(null, { status: 403 })
-      return await net.fetch(pathToFileURL(await files.allowed(path)).toString())
+      const file = await net.fetch(pathToFileURL(await files.allowed(path)).toString())
+      // An image only: an SVG runs no script, even opened on its own.
+      const headers = new Headers(file.headers)
+      headers.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'")
+      headers.set('X-Content-Type-Options', 'nosniff')
+      return new Response(file.body, { status: file.status, headers })
     } catch {
       return new Response(null, { status: 404 })
     }
@@ -501,6 +507,8 @@ void app.whenReady().then(() => {
   // In development the Dock would show Electron's own icon: show AmorIDE's.
   if (!app.isPackaged && process.platform === 'darwin' && !hideWindow)
     app.dock?.setIcon(join(app.getAppPath(), 'resources', 'icon.png'))
+  // Asked now, so the first thread does not wait for it.
+  void loginPathReady()
   registerIpc()
   createWindow()
 

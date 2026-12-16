@@ -22,6 +22,7 @@ import type {
   StartThreadOptions,
   TaskKind
 } from '../../shared/types'
+import { loginPathReady } from '../shell-path'
 import { pageOf } from './history'
 import type { BackendEventSink, ThreadBackend } from './types'
 
@@ -198,6 +199,8 @@ export class SdkBackend implements ThreadBackend {
   constructor(private readonly emit: BackendEventSink) {}
 
   async start(options: StartThreadOptions, threadId?: string): Promise<string> {
+    // My shell's PATH first: an app opened from the Dock has only the system's.
+    await loginPathReady()
     const sdk = await loadSdk()
     const id = threadId ?? randomUUID()
     const input = new InputQueue()

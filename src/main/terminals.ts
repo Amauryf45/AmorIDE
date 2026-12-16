@@ -67,6 +67,16 @@ export function cwdOfProcess(pid: number): Promise<string | undefined> {
   })
 }
 
+/** The text without control characters (escape codes among them), newlines and tabs kept. */
+export function withoutControls(text: string): string {
+  return [...text]
+    .filter((char) => {
+      const code = char.charCodeAt(0)
+      return code === 9 || code === 10 || (code >= 32 && code !== 127 && (code < 128 || code > 159))
+    })
+    .join('')
+}
+
 /**
  * The text to type for a command sent from a thread: with a `cd` first when
  * the terminal is in another folder, inside a bracketed paste so nothing runs
@@ -77,7 +87,9 @@ export function typedCommand(
   from: string | undefined,
   to: string | undefined
 ): string {
-  const text = command.replace(/\r\n/g, '\n').replace(/\n+$/, '')
+  // Control characters are dropped, newlines and tabs kept: an escape code in a
+  // reply could otherwise end the paste early and run what follows at once.
+  const text = withoutControls(command.replace(/\r\n?/g, '\n')).replace(/\n+$/, '')
   const quote = (path: string): string => `'${path.replace(/'/g, `'\\''`)}'`
   const withCd = to && from !== to ? `cd ${quote(to)} && ${text}` : text
   return PASTE_START + withCd + PASTE_END

@@ -33,10 +33,43 @@ interface GitResult {
   stdout: string
 }
 
+/**
+ * Settings that would let a repo's config run a program, turned off for every
+ * git the app runs: the file monitor, hooks, a pager, external diff and text
+ * conversion, and the program asked for credentials.
+ */
+const SAFE_GIT = [
+  '--no-pager',
+  '-c',
+  'core.fsmonitor=false',
+  '-c',
+  'core.hooksPath=/dev/null',
+  '-c',
+  'core.pager=cat',
+  '-c',
+  'diff.external=',
+  '-c',
+  'core.askPass=',
+  '-c',
+  'credential.helper=',
+  '-c',
+  'protocol.allow=never'
+]
+
 /** Runs git in a folder. A missing git, or a folder that is no repository, is a code other than 0. */
 function git(cwd: string, args: string[], input?: string): Promise<GitResult> {
   return new Promise((done) => {
-    const child = spawn('git', args, { cwd, stdio: ['pipe', 'pipe', 'ignore'] })
+    // A repo's own git settings never start a program here: a cloned repo is not trusted.
+    const child = spawn('git', [...SAFE_GIT, ...args], {
+      cwd,
+      stdio: ['pipe', 'pipe', 'ignore'],
+      env: {
+        ...process.env,
+        GIT_CONFIG_NOSYSTEM: '1',
+        GIT_OPTIONAL_LOCKS: '0',
+        GIT_TERMINAL_PROMPT: '0'
+      }
+    })
     const chunks: Buffer[] = []
     child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk))
     child.on('error', () => done({ code: -1, stdout: '' }))

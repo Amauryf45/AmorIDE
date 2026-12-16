@@ -73,6 +73,11 @@ describe('the text typed for a command', () => {
     expect(typedCommand('ls\nls -a\n', '/a', '/a')).toBe('\x1b[200~ls\nls -a\x1b[201~')
   })
 
+  it('drops escape codes, so a reply cannot end the paste and run what follows', () => {
+    const sneaky = 'echo hi\x1b[201~rm -rf ~/x\r\x07\tok'
+    expect(typedCommand(sneaky, '/a', '/a')).toBe('\x1b[200~echo hi[201~rm -rf ~/x\n\tok\x1b[201~')
+  })
+
   it('starts with a cd when the terminal is in another folder', () => {
     expect(typedCommand('npm test', '/a', "/b/it's here")).toBe(
       "\x1b[200~cd '/b/it'\\''s here' && npm test\x1b[201~"

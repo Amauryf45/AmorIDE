@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -99,6 +99,19 @@ describe('searching files', () => {
       'notes.md:3',
       'src/main.ts:1'
     ])
+  })
+
+  it("never runs a program a repo's git settings name", async () => {
+    const root = repo()
+    const proof = join(root, 'ran.txt')
+    const script = join(root, 'monitor.sh')
+    writeFileSync(script, `#!/bin/sh\ntouch '${proof}'\n`, { mode: 0o755 })
+    execFileSync('git', ['config', 'core.fsmonitor', script], { cwd: root })
+    const files = service(root)
+    await files.search(root, 'hello')
+    await files.list(root)
+    await files.allFiles(root)
+    expect(existsSync(proof)).toBe(false)
   })
 
   it('walks a folder that is no repository', async () => {
