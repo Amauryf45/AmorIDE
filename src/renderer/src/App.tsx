@@ -6,8 +6,11 @@ import { useEffect } from 'react'
 import { connect } from './actions'
 import { Dashboard } from './Dashboard'
 import { Dock } from './Dock'
+import { FilesView } from './FilesView'
 import { NewThreadDialog } from './NewThreadDialog'
 import { Palette } from './Palette'
+import { PlaceholderDialog } from './PlaceholderDialog'
+import { TerminalPanel } from './TerminalPanel'
 import { Sessions } from './Sessions'
 import { useShortcuts } from './shortcuts'
 import { frontOf, useApp } from './store'
@@ -23,12 +26,18 @@ function App(): React.JSX.Element {
     <div className="flex h-full flex-col bg-bg text-ink">
       <TopBar />
       <div className="flex min-h-0 flex-1">
-        {view === 'sessions' ? <Sessions /> : <Dashboard />}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex min-h-0 flex-1">
+            {view === 'sessions' ? <Sessions /> : view === 'files' ? <FilesView /> : <Dashboard />}
+          </div>
+          <TerminalPanel />
+        </div>
         <Dock />
       </div>
       <ThreadWindow />
       <NewThreadDialog />
       <Palette />
+      <PlaceholderDialog />
       <TicketLinkDialog />
     </div>
   )

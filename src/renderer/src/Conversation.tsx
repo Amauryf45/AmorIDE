@@ -2,10 +2,15 @@ import { memo, useEffect, useLayoutEffect, useRef } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { earlierHistory, wakeThread } from './actions'
 import { runningTasks, toolSummary, type Item, type SessionFacts } from './model'
+import { FileLink } from './FileLink'
+import { sendToTerminal } from './terminal-actions'
 import { Prose } from './Prose'
 import { changedAgo } from './sessions-model'
 import { useApp } from './store'
 import { buttonClass } from './styles'
+
+/** The languages of a code block that is a command to run. */
+const SHELL = /^(bash|sh|shell|zsh|console|terminal)$/i
 
 function ToolRow({
   item,
@@ -15,6 +20,8 @@ function ToolRow({
   cwd: string
 }): React.JSX.Element {
   const summary = toolSummary(item.input, cwd)
+  const given = (item.input as { file_path?: unknown } | null)?.file_path
+  const filePath = typeof given === 'string' ? given : undefined
   return (
     <details className="tool group text-[12.5px] text-quiet">
       <summary className="inline-flex max-w-full items-center gap-1.5 rounded-[5px] border border-hair px-2 py-[3px] hover:border-mark">
@@ -22,7 +29,14 @@ function ToolRow({
           {item.fromSubagent ? 'Subagent · ' : ''}
           {item.name}
         </span>
-        {summary && <span className="tool-summary truncate font-mono">{summary}</span>}
+        {summary &&
+          (filePath ? (
+            <FileLink cwd={cwd} text={filePath} className="tool-summary truncate font-mono">
+              {summary}
+            </FileLink>
+          ) : (
+            <span className="tool-summary truncate font-mono">{summary}</span>
+          ))}
       </summary>
       <pre className="mt-1.5 max-h-72 overflow-auto rounded-lg border border-hair bg-track p-3 font-mono text-[12px] text-ink">
         {JSON.stringify(item.input, null, 2)}
@@ -92,10 +106,12 @@ function UserTurn({ item }: { item: Extract<Item, { kind: 'user' }> }): React.JS
 /** The past messages. They do not change while a reply streams, so they are not drawn again. */
 const Items = memo(function Items({
   items,
-  cwd
+  cwd,
+  threadId
 }: {
   items: Item[]
   cwd: string
+  threadId: string
 }): React.JSX.Element {
   return (
     <>
@@ -104,7 +120,26 @@ const Items = memo(function Items({
           case 'user':
             return <UserTurn key={index} item={item} />
           case 'assistant':
-            return <Prose key={index} text={item.text} />
+            return (
+              <Prose
+                key={index}
+                text={item.text}
+                inlineCode={(code) => <FileLink cwd={cwd} text={code} />}
+                codeBlockAction={(code, language) =>
+                  SHELL.test(language ?? '') && code.trim() ? (
+                    <button
+                      type="button"
+                      onClick={() => void sendToTerminal(code, cwd, threadId)}
+                      title="Typed into this thread's terminal, not run: press Enter there"
+                      data-testid="send-to-terminal"
+                      className="rounded-md border border-hair bg-card px-2 py-0.5 font-sans text-[11.5px] text-quiet shadow-card hover:border-mark hover:text-ink"
+                    >
+                      Send to terminal
+                    </button>
+                  ) : undefined
+                }
+              />
+            )
           case 'tool':
             return <ToolRow key={index} item={item} cwd={cwd} />
           case 'session':
@@ -288,7 +323,7 @@ export function Conversation({ id }: { id: string }): React.JSX.Element {
         {t.loaded && t.items.length === 0 && !t.streaming && (
           <p className="m-0 text-quiet">Write the first message below.</p>
         )}
-        <Items items={t.items} cwd={t.cwd} />
+        <Items items={t.items} cwd={t.cwd} threadId={id} />
         <Streaming id={id} />
         {t.state === 'running' && !t.streaming && t.approvals === 0 && (
           <p className="working m-0 flex items-center gap-2 text-[14px] text-quiet">

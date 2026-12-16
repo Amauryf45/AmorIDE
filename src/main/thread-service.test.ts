@@ -63,7 +63,9 @@ describe('a thread that is created', () => {
         stepId: null,
         taskNoteFor: null,
         lastActivity: expect.any(Number),
-        permissionMode: null
+        permissionMode: null,
+        model: null,
+        unread: false
       }
     ])
     expect(store.thread(id)).toMatchObject({ workspaceId: 'main', sessionId: null })
@@ -85,6 +87,25 @@ describe('a thread that is created', () => {
     const { service } = run(store)
     const id = await service.create({ ...demo, resume: FAKE_SESSION.sessionId })
     expect(store.thread(id)?.sessionId).toBe(FAKE_SESSION.sessionId)
+  })
+})
+
+describe('the model of a thread', () => {
+  it("is Claude Code's list, and the one chosen is kept and used again after a restart", async () => {
+    const store = new Store(':memory:')
+    const first = run(store)
+    const id = await first.service.create(demo)
+    expect((await first.service.models(id)).map((m) => m.value)).toContain('fake-small')
+    await first.service.setModel(id, 'fake-small')
+    first.service.closeAll()
+
+    const second = run(store)
+    expect(second.service.list()[0].model).toBe('fake-small')
+    await second.service.open(id)
+    second.service.send(id, 'hello', [])
+    await second.until('the turn', () =>
+      second.seen.some(([, event]) => event.kind === 'init' && event.model === 'fake-small')
+    )
   })
 })
 
@@ -117,7 +138,10 @@ describe('after a restart (T6)', () => {
         stepId: null,
         taskNoteFor: null,
         lastActivity: expect.any(Number),
-        permissionMode: null
+        permissionMode: null,
+        model: null,
+        // Its answer came before the restart, and I never opened it: still unread.
+        unread: true
       }
     ])
   })
@@ -364,7 +388,8 @@ describe('sessions made in VS Code or a terminal', () => {
       taskId: null,
       // Last active when the session was, not when it was brought in.
       lastActivity: Date.UTC(2026, 10, 19, 9, 0, 0),
-      permissionMode: null
+      permissionMode: null,
+      unread: false
     })
     // Nothing was started, so nothing was sent.
     expect(seen).toEqual([])
@@ -560,5 +585,69 @@ describe('the permission mode', () => {
     await service.setPermissionMode(id, 'plan')
     expect(store.thread(id)?.permissionMode).toBe('plan')
     expect(store.defaultMode()).toBe('acceptEdits')
+  })
+})
+
+describe('a thread that wants a look', () => {
+  /** A service that records when a thread wants a look. */
+  function watched(store: Store): {
+    service: ThreadService
+    seen: [string, ThreadEvent][]
+    calls: [string, string][]
+    until: (what: string, test: () => boolean) => Promise<void>
+  } {
+    const calls: [string, string][] = []
+    const seen: [string, ThreadEvent][] = []
+    const service = new ThreadService({
+      store,
+      createBackend: (sink) => new FakeBackend(sink, { stepMs: 0 }),
+      toWindow: (threadId, event) => seen.push([threadId, event]),
+      onAttention: (threadId, why) => calls.push([threadId, why])
+    })
+    open.push(service)
+    const until = async (what: string, test: () => boolean): Promise<void> => {
+      const deadline = Date.now() + 3000
+      while (!test()) {
+        if (Date.now() > deadline) throw new Error(`Waited too long for: ${what}`)
+        await new Promise((resolve) => setTimeout(resolve, 2))
+      }
+    }
+    return { service, seen, calls, until }
+  }
+
+  it('says when a turn ended, keeps the answer unread until seen, even across a restart', async () => {
+    const store = new Store(':memory:')
+    const { service, calls, until } = watched(store)
+    const id = await service.create(demo)
+    service.send(id, 'hello', [])
+    await until('an answer', () => calls.length > 0)
+    expect(calls).toEqual([[id, 'answered']])
+    expect(store.thread(id)?.unread).toBe(true)
+    expect(service.list()[0].unread).toBe(true)
+    service.markSeen(id)
+    expect(store.thread(id)?.unread).toBe(false)
+  })
+
+  it('says when a thread needs me', async () => {
+    const store = new Store(':memory:')
+    const { service, calls, until } = watched(store)
+    const id = await service.create(demo)
+    service.send(id, 'scenario: approval', [])
+    await until('a question', () => calls.some(([, why]) => why === 'needs-you'))
+    expect(calls[0]).toEqual([id, 'needs-you'])
+  })
+
+  it('keeps quiet about a turn I stopped myself', async () => {
+    const store = new Store(':memory:')
+    const { service, calls, seen, until } = watched(store)
+    const id = await service.create(demo)
+    service.send(id, 'scenario: long', [])
+    await until('it runs', () =>
+      seen.some(([, event]) => event.kind === 'state' && event.state === 'running')
+    )
+    await service.interrupt(id)
+    await until('the turn ends', () => seen.some(([, event]) => event.kind === 'result'))
+    expect(calls).toEqual([])
+    expect(store.thread(id)?.unread).toBe(false)
   })
 })

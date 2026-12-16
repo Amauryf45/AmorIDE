@@ -73,6 +73,27 @@ describe('an approval (T2)', () => {
   })
 })
 
+describe('the model of a thread', () => {
+  it("offers Claude Code's models and runs the next turn on the one chosen", async () => {
+    await w.send('hello')
+    await w.waitForState('idle')
+    const select = w.page.getByTestId('model-select')
+    await select.waitFor()
+    expect(await select.inputValue()).toBe('')
+    expect(await select.locator('option').allInnerTexts()).toEqual([
+      'From your settings (fake-model)',
+      'Default (recommended)',
+      'Fake Large',
+      'Fake Small'
+    ])
+    await select.selectOption('fake-small')
+    await w.send('hello again')
+    await w.waitForState('idle')
+    await expect.poll(() => select.getAttribute('title')).toBe('Running on fake-small')
+    expect(await select.inputValue()).toBe('fake-small')
+  })
+})
+
 describe('Stop (T5)', () => {
   it('ends the turn in under two seconds and says who stopped it', async () => {
     await w.send('scenario: long')
@@ -126,6 +147,19 @@ describe('subagents and background commands (P6)', () => {
     // What a subagent did is in its card, not in the conversation.
     expect(await w.page.locator('.task-steps').count()).toBe(1)
     expect(await w.messages()).not.toContain('Subagent ·')
+  })
+
+  it("shows Claude's todo list beside the conversation, as it changes (2.11)", async () => {
+    await w.send('scenario: todos')
+    await w.page.getByText('One done, two to go.').waitFor()
+    const todos = w.page.getByTestId('todo')
+    expect(await todos.evaluateAll((all) => all.map((t) => t.getAttribute('data-status')))).toEqual(
+      ['completed', 'in_progress', 'pending']
+    )
+    expect(await todos.nth(1).innerText()).toContain('Doing: write the summary')
+    expect(await w.page.getByTestId('todos').innerText()).toContain('1 of 3 done')
+    // The list is beside the conversation, not a tool call in it.
+    expect(await w.messages()).not.toContain('TodoWrite')
   })
 
   it('stops one subagent from its card', async () => {

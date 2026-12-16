@@ -2,7 +2,9 @@ import { DropdownMenu } from 'radix-ui'
 import { useShallow } from 'zustand/react/shallow'
 import { switchWorkspace, togglePalette } from './actions'
 import { waitingIn } from './model'
-import { boardOf, useApp } from './store'
+import { boardOf, frontOf, useApp } from './store'
+import { showBoard, showFiles } from './files-actions'
+import { toggleTerminals } from './terminal-actions'
 import { DotsIcon, Kbd, SearchIcon } from './ui'
 import { menuContentClass, menuItemClass } from './styles'
 
@@ -18,6 +20,8 @@ export function TopBar(): React.JSX.Element {
       s.workspaces.map((w) => s.threads.some((t) => t.workspaceId === w.id && t.unread))
     )
   )
+  const view = useApp((s) => frontOf(s).view)
+  const terminalOpen = useApp((s) => s.terminalOpen)
   const hasFolder = useApp((s) => boardOf(s).dir !== null)
 
   return (
@@ -38,6 +42,7 @@ export function TopBar(): React.JSX.Element {
               role="tab"
               aria-selected={selected}
               onClick={() => switchWorkspace(workspace.id)}
+              title={index < 9 ? `${workspace.name} (⌘${index + 1})` : workspace.name}
               data-testid="workspace"
               data-workspace={workspace.id}
               className={`flex h-7 items-center gap-1.5 rounded-md px-3.5 text-[12.5px] ${
@@ -66,7 +71,50 @@ export function TopBar(): React.JSX.Element {
           )
         })}
       </div>
+      <div
+        role="tablist"
+        aria-label="What the centre shows"
+        className="flex rounded-lg border border-hair bg-side p-0.5"
+      >
+        {(
+          [
+            ['board', 'Tasks', showBoard],
+            ['files', 'Files', () => void showFiles()]
+          ] as const
+        ).map(([key, label, show]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={view === key}
+            onClick={show}
+            data-testid={`view-${key}`}
+            className={`flex h-7 items-center rounded-md px-3.5 text-[12.5px] ${
+              view === key
+                ? 'bg-card font-semibold text-ink shadow-card'
+                : 'text-quiet hover:text-ink'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       <span className="flex-1" />
+      <button
+        type="button"
+        onClick={() => void toggleTerminals()}
+        aria-pressed={terminalOpen}
+        title="Terminals (⌃`)"
+        data-testid="terminal-toggle"
+        className={`flex h-8 items-center gap-2 rounded-lg border px-3 text-[12.5px] ${
+          terminalOpen
+            ? 'border-ink bg-track font-semibold text-ink'
+            : 'border-hair bg-card text-quiet hover:border-mark hover:text-ink'
+        }`}
+      >
+        Terminal
+        <Kbd>⌃`</Kbd>
+      </button>
       <button
         type="button"
         onClick={() => togglePalette(true)}

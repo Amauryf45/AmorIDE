@@ -13,6 +13,8 @@ files:
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
 asarUnpack:
   - resources/**
+  # The terminal's native module and its helper program must be real files the system can run.
+  - node_modules/node-pty/**
 mac:
   target:
     - dir

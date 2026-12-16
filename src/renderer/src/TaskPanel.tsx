@@ -1,5 +1,5 @@
 import type { TaskStatus } from '../../shared/types'
-import type { TaskView } from './model'
+import { todoText, type TaskView, type TodoItem } from './model'
 import { Prose } from './Prose'
 import { useApp } from './store'
 import { buttonClass } from './styles'
@@ -127,11 +127,81 @@ function TaskCard({ task, all, now, onStop }: CardProps): React.JSX.Element {
  * started. Cards keep their place when they finish: only the rail changes.
  * What a subagent starts itself is shown inside its card.
  */
+/** Claude's todo list for the work: done, being done, still to do. */
+function TodoList({ todos }: { todos: TodoItem[] }): React.JSX.Element {
+  const done = todos.filter((todo) => todo.status === 'completed').length
+  return (
+    <section className="flex flex-col gap-2" aria-label="Claude's todo list" data-testid="todos">
+      <div className="flex items-baseline justify-between">
+        <h2 className="m-0 text-[13px] font-semibold">Todo list</h2>
+        <span className="text-[12px] text-quiet">
+          {done} of {todos.length} done
+        </span>
+      </div>
+      <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+        {todos.map((todo) => (
+          <li
+            key={todo.id}
+            data-testid="todo"
+            data-status={todo.status}
+            className={`flex items-start gap-2 text-[13px] leading-[1.35] ${
+              todo.status === 'completed'
+                ? 'text-quiet line-through'
+                : todo.status === 'in_progress'
+                  ? 'font-semibold text-ink'
+                  : 'text-ink'
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`mt-[3px] grid size-3.5 flex-none place-items-center rounded-[4px] border ${
+                todo.status === 'completed' ? 'border-ink bg-ink text-bg' : 'border-mark'
+              }`}
+            >
+              {todo.status === 'completed' && (
+                <svg
+                  width="9"
+                  height="9"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="m5 12 5 5 9-10" />
+                </svg>
+              )}
+              {todo.status === 'in_progress' && (
+                <span className="anim-pulse size-1.5 rounded-full bg-ink" />
+              )}
+            </span>
+            <span className="min-w-0 flex-1">{todoText(todo)}</span>
+            <span className="sr-only-text">
+              {todo.status === 'completed'
+                ? ', done'
+                : todo.status === 'in_progress'
+                  ? ', in progress'
+                  : ', to do'}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/**
+ * Beside the conversation: Claude's todo list, and the subagents and
+ * background commands of the thread. Shown when there is either.
+ */
 export function TaskPanel({
   tasks,
+  todos,
   onStop
 }: {
   tasks: TaskView[]
+  todos: TodoItem[]
   onStop: (taskId: string) => void
 }): React.JSX.Element {
   const now = useApp((s) => s.now)
@@ -140,21 +210,26 @@ export function TaskPanel({
   const top = tasks.filter((task) => !task.parentId || !ids.has(task.parentId))
   return (
     <aside
-      className="tasks flex w-[290px] flex-none flex-col gap-2.5 overflow-y-auto border-l border-hair bg-side p-4"
-      aria-label="Subagents and background commands"
-      data-testid="tasks"
+      className="tasks flex w-[290px] flex-none flex-col gap-4 overflow-y-auto border-l border-hair bg-side p-4"
+      aria-label="Todo list, subagents and background commands"
+      data-testid="alongside"
     >
-      <div className="flex items-baseline justify-between">
-        <h2 className="m-0 text-[13px] font-semibold">Alongside</h2>
-        <span className="text-[12px] text-quiet">
-          {running > 0 ? `${running} running` : 'None running'}
-        </span>
-      </div>
-      <ul className="m-0 flex list-none flex-col gap-2 p-0">
-        {top.map((task) => (
-          <TaskCard key={task.id} task={task} all={tasks} now={now} onStop={onStop} />
-        ))}
-      </ul>
+      {todos.length > 0 && <TodoList todos={todos} />}
+      {tasks.length > 0 && (
+        <section className="flex flex-col gap-2.5" data-testid="tasks">
+          <div className="flex items-baseline justify-between">
+            <h2 className="m-0 text-[13px] font-semibold">Alongside</h2>
+            <span className="text-[12px] text-quiet">
+              {running > 0 ? `${running} running` : 'None running'}
+            </span>
+          </div>
+          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+            {top.map((task) => (
+              <TaskCard key={task.id} task={task} all={tasks} now={now} onStop={onStop} />
+            ))}
+          </ul>
+        </section>
+      )}
     </aside>
   )
 }

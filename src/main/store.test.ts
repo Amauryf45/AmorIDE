@@ -42,6 +42,8 @@ describe('threads', () => {
       stepId: null,
       taskNoteFor: null,
       permissionMode: null,
+      model: null,
+      unread: false,
       lastState: 'idle',
       createdAt: 1000,
       updatedAt: 1000
@@ -160,7 +162,9 @@ describe('a store file', () => {
       'updated_at',
       'task_note_for',
       'step_id',
-      'permission_mode'
+      'permission_mode',
+      'unread',
+      'model'
     ])
     // What is kept about sessions is ids and times, nothing of what was said in them.
     const kept = new DatabaseSync(path)

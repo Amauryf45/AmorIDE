@@ -1,3 +1,4 @@
+import { ThreadTerminal } from './ThreadTerminal'
 import { Dialog } from 'radix-ui'
 import { useEffect } from 'react'
 import { useShallow } from 'zustand/react/shallow'
@@ -38,8 +39,9 @@ function Approvals({ id }: { id: string }): React.JSX.Element | null {
 /** The subagents and background commands of the thread, beside the conversation. */
 function Alongside({ id }: { id: string }): React.JSX.Element | null {
   const tasks = useApp((s) => s.threads.find((x) => x.id === id)!.tasks)
-  if (tasks.length === 0) return null
-  return <TaskPanel tasks={tasks} onStop={(taskId) => stopTask(id, taskId)} />
+  const todos = useApp((s) => s.threads.find((x) => x.id === id)!.todos)
+  if (tasks.length === 0 && todos.length === 0) return null
+  return <TaskPanel tasks={tasks} todos={todos} onStop={(taskId) => stopTask(id, taskId)} />
 }
 
 function ThreadBody({ id }: { id: string }): React.JSX.Element {
@@ -78,6 +80,7 @@ function ThreadBody({ id }: { id: string }): React.JSX.Element {
           <Conversation id={id} />
           <Approvals id={id} />
           <Composer key={id} id={id} />
+          <ThreadTerminal id={id} />
         </div>
         <Alongside id={id} />
       </div>
@@ -130,7 +133,7 @@ export function ThreadWindow(): React.JSX.Element {
               box.focus()
             }
           }}
-          className="anim-pop fixed left-1/2 top-7 bottom-7 z-30 flex w-[min(960px,calc(100vw-48px))] -translate-x-1/2 flex-col overflow-hidden rounded-xl border border-hair bg-card shadow-float"
+          className="anim-pop fixed left-1/2 top-7 bottom-7 z-30 flex w-[min(1440px,calc(100vw-64px))] -translate-x-1/2 flex-col overflow-hidden rounded-xl border border-hair bg-card shadow-float"
         >
           {id && <ThreadBody key={id} id={id} />}
         </Dialog.Content>

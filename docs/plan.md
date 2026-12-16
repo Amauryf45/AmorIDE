@@ -2,13 +2,13 @@
 id: ide
 title: AmorIDE (personal IDE)
 status: in-progress
-updated: 2026-12-09
+updated: 2026-12-16
 ---
 
 # Plan: AmorIDE
 
 **Spec:** [spec.md](spec.md)
-**Status of this plan:** confirmed by Amaury on 2026-12-08 (stack, chat parity split, M0 budget, name). Written in the second brain repo and moved here on 2026-12-09. M0 ran on 2026-12-08 and 2026-12-09. Seven of the nine questions pass and two are partly answered (the logged-out case was not seen, and the packaged app has no terminal yet), with no negative result; the detail is in [m0-findings.md](m0-findings.md). Checkpoint A: Go, decided by Amaury on 2026-12-09. M1 is done (exit day 2026-12-15) and M2 is the current milestone, one file per task under [subtasks/](subtasks/). The `/` menu, planned for Checkpoint B, was built on 2026-12-09 at Amaury's request.
+**Status of this plan:** confirmed by Amaury on 2026-12-08 (stack, chat parity split, M0 budget, name). Written in the second brain repo and moved here on 2026-12-09. M0 ran on 2026-12-08 and 2026-12-09. Seven of the nine questions pass and two are partly answered (the logged-out case was not seen, and the packaged app has no terminal yet), with no negative result; the detail is in [m0-findings.md](m0-findings.md). Checkpoint A: Go, decided by Amaury on 2026-12-09. M1 is done (exit day 2026-12-15). M2 passed its exit day on 2026-12-15 (Amaury). One file per task under [subtasks/](subtasks/). The `/` menu, planned for Checkpoint B, was built on 2026-12-09 at Amaury's request.
 
 This file and the files under `subtasks/` follow the task contract of spec section 7 (frontmatter), so the IDE can later show its own plan.
 

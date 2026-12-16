@@ -1,6 +1,7 @@
 import type {
   ApprovalDecision,
   ImageAttachment,
+  ModelOption,
   PermissionModeName,
   SessionHistory,
   SessionSummary,
@@ -57,6 +58,10 @@ export interface ThreadBackend {
   /** Stops one subagent or background command of the thread. */
   stopTask(threadId: string, taskId: string): Promise<void>
   setPermissionMode(threadId: string, mode: PermissionModeName): Promise<void>
+  /** The models Claude Code offers, asked of an open thread. */
+  models(threadId: string): Promise<ModelOption[]>
+  /** Switches the model from the next turn on. Undefined: back to the one from the settings. */
+  setModel(threadId: string, model: string | undefined): Promise<void>
   /** Answers an approval the thread is waiting on. Unknown or already answered: nothing happens. */
   resolveApproval(threadId: string, requestId: string, decision: ApprovalDecision): void
   /** Past sessions of a folder, most recent first. */

@@ -102,12 +102,18 @@ export interface ThreadView {
   /** A turn ended while the thread was not open: there is an answer I have not read. */
   unread?: boolean
   mode?: string
+  /** The model I chose for the thread. Null or missing: the one from my settings. */
+  model?: string | null
+  /** The model Claude Code said it runs on, at the last turn. */
+  runningModel?: string
   /** The mode the thread was in before it went into plan mode, when that was seen. */
   modeBeforePlan?: string
   items: Item[]
   streaming: string
   approvals: Approval[]
   tasks: TaskView[]
+  /** Claude's own todo list for the work, as it last wrote it (TodoWrite). Empty when it wrote none. */
+  todos: TodoItem[]
   /** The list behind the "/" menu. Undefined until Claude Code has sent it. */
   commands?: SlashCommandInfo[]
   /** True between a click on Stop and the end of that turn. */
@@ -142,6 +148,7 @@ export type Action =
   /** `note` is what the app added before the text to tell Claude about the task. */
   | { type: 'userMessage'; id: string; text: string; images: string[]; note?: string }
   | { type: 'mode'; id: string; mode: string }
+  | { type: 'model'; id: string; model: string | null }
   | { type: 'stopRequested'; id: string }
   | {
       type: 'history'
@@ -402,6 +409,89 @@ function applyTask(
   return { ...thread, tasks }
 }
 
+/** One item of Claude's todo list. */
+export interface TodoItem {
+  /** Its number in the list, as Claude Code counts them (1, 2, 3...). */
+  id: string
+  content: string
+  /** How Claude says it is doing it ("Running the tests"), shown while in progress. */
+  activeForm?: string
+  status: 'pending' | 'in_progress' | 'completed'
+}
+
+/** What a todo item says on screen. */
+export function todoText(todo: TodoItem): string {
+  return todo.status === 'in_progress' && todo.activeForm ? todo.activeForm : todo.content
+}
+
+const TODO_STATUSES = ['pending', 'in_progress', 'completed'] as const
+const isTodoStatus = (value: unknown): value is TodoItem['status'] =>
+  (TODO_STATUSES as readonly unknown[]).includes(value)
+
+/** Claude Code keeps its todo list with one of two sets of tools. */
+export const TODO_TOOLS = ['TodoWrite', 'TaskCreate', 'TaskUpdate']
+
+/**
+ * The todo list after one of Claude's todo tools: TodoWrite gives the whole
+ * list; TaskCreate adds an item, numbered after the last one; TaskUpdate
+ * changes or deletes one by its number. Nothing when the call is not one of
+ * those, or cannot be read.
+ */
+export function todosAfter(
+  todos: TodoItem[],
+  name: string,
+  input: unknown
+): TodoItem[] | undefined {
+  const fields = (input ?? {}) as Record<string, unknown>
+  const text = (value: unknown): string | undefined =>
+    typeof value === 'string' && value.trim() ? value : undefined
+  if (name === 'TodoWrite') {
+    if (!Array.isArray(fields.todos)) return undefined
+    const list: TodoItem[] = []
+    for (const entry of fields.todos) {
+      const { content, activeForm, status } = (entry ?? {}) as Record<string, unknown>
+      if (!isTodoStatus(status) || !text(content)) continue
+      list.push({
+        id: String(list.length + 1),
+        content: text(content)!,
+        activeForm: text(activeForm),
+        status
+      })
+    }
+    return list
+  }
+  if (name === 'TaskCreate') {
+    const subject = text(fields.subject)
+    if (!subject) return undefined
+    const last = Math.max(0, ...todos.map((todo) => Number(todo.id) || 0))
+    return [
+      ...todos,
+      {
+        id: String(last + 1),
+        content: subject,
+        activeForm: text(fields.activeForm),
+        status: 'pending'
+      }
+    ]
+  }
+  if (name === 'TaskUpdate') {
+    const id = text(String(fields.taskId ?? ''))
+    if (!id || !todos.some((todo) => todo.id === id)) return undefined
+    if (fields.status === 'deleted') return todos.filter((todo) => todo.id !== id)
+    return todos.map((todo) =>
+      todo.id === id
+        ? {
+            ...todo,
+            content: text(fields.subject) ?? todo.content,
+            activeForm: text(fields.activeForm) ?? todo.activeForm,
+            status: isTodoStatus(fields.status) ? fields.status : todo.status
+          }
+        : todo
+    )
+  }
+  return undefined
+}
+
 function applyAssistant(
   thread: ThreadView,
   event: Extract<ThreadEvent, { kind: 'assistant' }>
@@ -424,9 +514,13 @@ function applyAssistant(
   }
 
   const items = [...thread.items]
+  let todos = thread.todos
   for (const block of event.blocks) {
     if (block.type === 'text') {
       if (!event.fromSubagent) items.push({ kind: 'assistant', text: block.text })
+    } else if (TODO_TOOLS.includes(block.name) && !event.fromSubagent) {
+      // Shown as a checklist beside the conversation, not as a tool call in it.
+      todos = todosAfter(todos, block.name, block.input) ?? todos
     } else {
       items.push({
         kind: 'tool',
@@ -436,7 +530,7 @@ function applyAssistant(
       })
     }
   }
-  return { ...thread, items, streaming: event.fromSubagent ? thread.streaming : '' }
+  return { ...thread, items, todos, streaming: event.fromSubagent ? thread.streaming : '' }
 }
 
 function applyEvent(thread: ThreadView, event: ThreadEvent, at: number): ThreadView {
@@ -448,9 +542,10 @@ function applyEvent(thread: ThreadView, event: ThreadEvent, at: number): ThreadV
       const known = thread.items.some(
         (item) => item.kind === 'session' && item.facts.sessionId === event.sessionId
       )
-      if (known) return withMode(thread, event.permissionMode)
+      const running = { ...withMode(thread, event.permissionMode), runningModel: event.model }
+      if (known) return running
       return {
-        ...withMode(thread, event.permissionMode),
+        ...running,
         items: [
           ...thread.items,
           {
@@ -496,7 +591,8 @@ function applyEvent(thread: ThreadView, event: ThreadEvent, at: number): ThreadV
         ...thread,
         streaming: '',
         stopRequested: false,
-        unread: true,
+        // A turn I stopped myself is no news.
+        unread: thread.stopRequested ? thread.unread : true,
         items: [...thread.items, note]
       }
     }
@@ -586,6 +682,7 @@ function emptyThread(
     streaming: '',
     approvals: [],
     tasks: [],
+    todos: [],
     stopRequested: false,
     rawTypes: {}
   }
@@ -637,8 +734,9 @@ export function reducer(threads: ThreadView[], action: Action): ThreadView[] {
             loaded: false,
             lastActivity: summary.lastActivity
           })
+          const shown = { ...thread, unread: summary.unread, model: summary.model }
           // The mode it was last in shows before its first turn reports one.
-          return summary.permissionMode ? withMode(thread, summary.permissionMode) : thread
+          return summary.permissionMode ? withMode(shown, summary.permissionMode) : shown
         })
       return [...threads, ...added]
     }
@@ -686,12 +784,25 @@ export function reducer(threads: ThreadView[], action: Action): ThreadView[] {
           text: 'AmorIDE was closed while this thread was working. Its last turn may be unfinished.'
         })
       }
+      // The todo list as the past messages left it.
+      const todoCalls = items.filter(
+        (item) => item.kind === 'tool' && TODO_TOOLS.includes(item.name) && !item.fromSubagent
+      )
+      const pastTodos = todoCalls.reduce<TodoItem[]>((list, item) => {
+        const call = item as Extract<HistoryItem, { kind: 'tool' }>
+        return todosAfter(list, call.name, call.input) ?? list
+      }, [])
       return update(threads, action.id, (t) => ({
         ...t,
         loaded: true,
         changedOutside: undefined,
         earlier: omitted,
-        items: [...pastItems(items), ...after, ...t.items]
+        todos: t.todos.length ? t.todos : pastTodos,
+        items: [
+          ...pastItems(items.filter((item) => !todoCalls.includes(item))),
+          ...after,
+          ...t.items
+        ]
       }))
     }
     case 'earlier':
@@ -709,6 +820,8 @@ export function reducer(threads: ThreadView[], action: Action): ThreadView[] {
       }))
     case 'mode':
       return update(threads, action.id, (t) => withMode(t, action.mode))
+    case 'model':
+      return update(threads, action.id, (t) => ({ ...t, model: action.model }))
     case 'event':
       return update(threads, action.id, (t) => {
         const next = applyEvent(t, action.event, action.at)

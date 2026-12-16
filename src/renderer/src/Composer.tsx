@@ -11,6 +11,9 @@ import {
 } from './actions'
 import { EMPTY_DRAFT, isEmpty, type Draft } from './drafts'
 import { MODES, matchCommands, slashOptionId, slashQuery } from './model'
+import { MentionMenu } from './MentionMenu'
+import { ModelSelect } from './ModelSelect'
+import { insertMention, matchFiles, mentionAt, mentionOptionId } from './mentions'
 import { SlashMenu } from './SlashMenu'
 import { boardOf, useApp } from './store'
 import { taskNote, taskToTell } from './tasks-model'
@@ -21,6 +24,38 @@ const IMAGE_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/gif', 
 const MAX_IMAGES = 5
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 const SLASH_MENU_ID = 'slash-menu'
+const MENTION_MENU_ID = 'mention-menu'
+
+/** The files of each folder, for "@", read once per folder and again after a minute. */
+const folderFiles = new Map<string, { files: string[]; at: number }>()
+
+/** The files of the thread's folder while the "@" menu is open. Undefined while they are read. */
+function useFolderFiles(cwd: string, wanted: boolean): string[] | undefined {
+  const [, redraw] = useState(0)
+  const known = folderFiles.get(cwd)
+  // The app's clock, not Date.now(): drawing stays pure.
+  const now = useApp((s) => s.now)
+  const fresh = known !== undefined && now - known.at < 60_000
+  useEffect(() => {
+    if (!wanted || fresh) return
+    let current = true
+    window.api.allFiles(cwd).then(
+      (files) => {
+        folderFiles.set(cwd, { files, at: Date.now() })
+        if (current) redraw((n) => n + 1)
+      },
+      () => {
+        // Not a folder the workspace shows: nothing to offer.
+        folderFiles.set(cwd, { files: [], at: Date.now() })
+        if (current) redraw((n) => n + 1)
+      }
+    )
+    return () => {
+      current = false
+    }
+  }, [cwd, wanted, fresh])
+  return known?.files
+}
 
 /**
  * The message box of a thread: text, pasted images, the "/" menu, the question
@@ -33,6 +68,7 @@ export function Composer({ id }: { id: string }): React.JSX.Element {
       const t = s.threads.find((x) => x.id === id)!
       return {
         state: t.state,
+        cwd: t.cwd,
         mode: t.mode,
         commands: t.commands,
         loaded: t.loaded,
@@ -53,6 +89,10 @@ export function Composer({ id }: { id: string }): React.JSX.Element {
   const [menuPick, setMenuPick] = useState({ query: '', index: 0 })
   // The text on which Esc closed the menu. Typing anything else opens it again.
   const [menuClosedOn, setMenuClosedOn] = useState<string>()
+  // Where the cursor is, for the "@" menu; and the same bookkeeping as the "/" menu.
+  const [caret, setCaret] = useState(0)
+  const [mentionPick, setMentionPick] = useState({ query: '', index: 0 })
+  const [mentionClosedOn, setMentionClosedOn] = useState<string>()
   // True while the message waits for my answer: is Claude told about the task or not.
   const [asking, setAsking] = useState(false)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -66,6 +106,14 @@ export function Composer({ id }: { id: string }): React.JSX.Element {
   const menuOpen =
     slash !== undefined && menuClosedOn !== draft.text && (commandsLoading || matches.length > 0)
   const menuIndex = menuPick.query === slash ? Math.min(menuPick.index, matches.length - 1) : 0
+  const mention = slash === undefined ? mentionAt(draft.text, caret) : undefined
+  const mentionOpen = mention !== undefined && mentionClosedOn !== draft.text
+  const folderFiles = useFolderFiles(thread.cwd, mentionOpen)
+  const mentionMatches = mention && folderFiles ? matchFiles(folderFiles, mention.query) : []
+  const mentionIndex =
+    mention && mentionPick.query === mention.query
+      ? Math.min(mentionPick.index, Math.max(mentionMatches.length - 1, 0))
+      : 0
   const modeOptions =
     thread.mode && !MODES.some((m) => m.value === thread.mode)
       ? [...MODES, { value: thread.mode as PermissionModeName, label: thread.mode }]
@@ -147,6 +195,46 @@ export function Composer({ id }: { id: string }): React.JSX.Element {
     // The space ends the name: the menu closes and arguments can follow.
     setText(`/${name} `)
     inputRef.current?.focus()
+  }
+
+  const pickFile = (path: string): void => {
+    if (!mention) return
+    const next = insertMention(draft.text, mention, caret, path)
+    setText(next.text)
+    setCaret(next.caret)
+    requestAnimationFrame(() => {
+      inputRef.current?.focus()
+      inputRef.current?.setSelectionRange(next.caret, next.caret)
+    })
+  }
+
+  /** Keys the "@" menu takes before the message box does. True when it took one. */
+  const mentionKey = (event: React.KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    if (!mentionOpen || !mention) return false
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      setMentionClosedOn(draft.text)
+      return true
+    }
+    if (mentionMatches.length === 0) return false
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      const step = event.key === 'ArrowDown' ? 1 : -1
+      setMentionPick({
+        query: mention.query,
+        index: (mentionIndex + step + mentionMatches.length) % mentionMatches.length
+      })
+      return true
+    }
+    if (
+      (event.key === 'Tab' && !event.shiftKey) ||
+      (event.key === 'Enter' && !event.shiftKey && !event.metaKey)
+    ) {
+      event.preventDefault()
+      pickFile(mentionMatches[mentionIndex])
+      return true
+    }
+    return false
   }
 
   /** Keys the "/" menu takes before the message box does. True when it took one. */
@@ -266,6 +354,16 @@ export function Composer({ id }: { id: string }): React.JSX.Element {
       )}
       {attachNote && <p className="m-0 text-[13px] text-err">{attachNote}</p>}
       <div className="relative">
+        {mentionOpen && (
+          <MentionMenu
+            id={MENTION_MENU_ID}
+            files={mentionMatches}
+            loading={folderFiles === undefined}
+            activeIndex={mentionIndex}
+            onHighlight={(index) => setMentionPick({ query: mention?.query ?? '', index })}
+            onPick={pickFile}
+          />
+        )}
         {menuOpen && (
           <SlashMenu
             id={SLASH_MENU_ID}
@@ -281,26 +379,39 @@ export function Composer({ id }: { id: string }): React.JSX.Element {
           value={draft.text}
           onChange={(e) => {
             setText(e.target.value)
+            setCaret(e.target.selectionStart)
             setMenuClosedOn(undefined)
+            setMentionClosedOn(undefined)
           }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onPaste={onPaste}
           onKeyDown={(e) => {
-            if (menuKey(e)) return
+            if (mentionKey(e) || menuKey(e)) return
             if (e.key === 'Enter' && !e.shiftKey && !e.metaKey) {
               e.preventDefault()
               submit()
             }
           }}
           // Esc closes the window, except while the "/" menu or the question has a use for it.
-          data-keeps-escape={menuOpen || showQuestion ? 'true' : undefined}
-          placeholder="Message Claude. Type / for skills and commands. Paste an image to attach it."
+          data-keeps-escape={menuOpen || mentionOpen || showQuestion ? 'true' : undefined}
+          placeholder="Message Claude. Type / for skills and commands, @ for a file. Paste an image to attach it."
           rows={2}
           role="combobox"
           aria-autocomplete="list"
-          aria-expanded={menuOpen}
-          aria-controls={menuOpen && !commandsLoading ? SLASH_MENU_ID : undefined}
+          aria-expanded={menuOpen || mentionOpen}
+          aria-controls={
+            mentionOpen && mentionMatches.length > 0
+              ? MENTION_MENU_ID
+              : menuOpen && !commandsLoading
+                ? SLASH_MENU_ID
+                : undefined
+          }
           aria-activedescendant={
-            menuOpen && matches.length > 0 ? slashOptionId(SLASH_MENU_ID, menuIndex) : undefined
+            mentionOpen && mentionMatches.length > 0
+              ? mentionOptionId(MENTION_MENU_ID, mentionIndex)
+              : menuOpen && matches.length > 0
+                ? slashOptionId(SLASH_MENU_ID, menuIndex)
+                : undefined
           }
           data-testid="composer-input"
           className="block w-full resize-none rounded-[10px] border border-mark bg-card px-3 py-2.5 text-[15px] leading-[1.5] placeholder:text-quiet"
@@ -323,6 +434,7 @@ export function Composer({ id }: { id: string }): React.JSX.Element {
             ))}
           </select>
         </label>
+        <ModelSelect id={id} />
         {unrendered > 0 && (
           <span
             title={Object.entries(thread.rawTypes)

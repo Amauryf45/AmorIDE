@@ -16,7 +16,8 @@ export interface AppWindow {
    * waits for its window. When the workspace has tasks the form asks for one:
    * `task` is its id, or left out for no task. `step` is a step of that task.
    */
-  newThread(task?: string, step?: string): Promise<void>
+  /** A new thread, on a task and step when given, in `/work/demo` unless another folder is given. */
+  newThread(task?: string, step?: string, folder?: string): Promise<void>
   /** Types a message and presses Enter. */
   send(text: string): Promise<void>
   state(): Promise<string | null>
@@ -43,6 +44,8 @@ export async function launch(userData?: string): Promise<AppWindow> {
   env.AMORIDE_BACKEND = 'fake'
   // Off the screen: the tests do not take the focus, and nothing on screen can disturb them.
   env.AMORIDE_HIDE_WINDOW = '1'
+  // Terminals run a plain zsh, without my own setup, so they answer the same everywhere.
+  env.AMORIDE_SHELL = '/bin/zsh -f'
   delete env.AMORIDE_USER_DATA
   if (userData) env.AMORIDE_USER_DATA = userData
 
@@ -66,18 +69,22 @@ export async function launch(userData?: string): Promise<AppWindow> {
     app,
     page,
     input,
-    newThread: async (task, step) => {
+    newThread: async (task, step, folder) => {
       const before = (await windowOpen())
         ? await page.getByTestId('thread-window').getAttribute('data-thread-id')
         : null
       await page.keyboard.press('Meta+n')
       await page.getByTestId('new-thread-dialog').waitFor()
       // The fake backend never touches the disk, so the folder need not exist.
-      await page.getByTestId('folder-input').fill('/work/demo')
+      await page.getByTestId('folder-input').fill(folder ?? '/work/demo')
       const choice = page.getByTestId('new-thread-task')
+      const start = page.getByTestId('new-thread')
       if ((await choice.count()) > 0) await choice.selectOption(task ?? '')
       if (step) await page.getByTestId('new-thread-step').selectOption(step)
-      await page.getByTestId('new-thread').click()
+      // The tasks can arrive after the form opened, under load: the choice is then asked for again.
+      if (!(await start.isEnabled()) && (await choice.count()) > 0)
+        await choice.selectOption(task ?? '')
+      await start.click()
       await page.getByTestId('new-thread-dialog').waitFor({ state: 'detached' })
       // Wait for the new thread itself, not the window of the one open before.
       await page.waitForFunction((previous) => {

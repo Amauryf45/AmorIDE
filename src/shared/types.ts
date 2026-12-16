@@ -149,6 +149,16 @@ export interface StartThreadOptions {
   resume?: string
   /** Left out: Claude Code picks the mode from the user's settings. */
   permissionMode?: PermissionModeName
+  /** Left out: Claude Code picks the model from the user's settings. */
+  model?: string
+}
+
+/** A model Claude Code offers, as it describes it. */
+export interface ModelOption {
+  /** What to ask Claude Code for: an alias like `opus`, or a full id. */
+  value: string
+  label: string
+  description: string
 }
 
 /** What the window asks for when it starts a thread: the thread, and the workspace it belongs to. */
@@ -226,6 +236,10 @@ export interface ThreadSummary {
   lastActivity: number
   /** The permission mode the thread was last in, when one is known. */
   permissionMode: PermissionModeName | null
+  /** The model I chose for the thread. Null: the one from my settings. */
+  model: string | null
+  /** A turn ended and I have not opened the thread since. */
+  unread: boolean
 }
 
 /** What comes back from opening a thread kept from an earlier run. */
@@ -258,6 +272,58 @@ export interface ImportSessionRequest {
   dir?: string
   /** The task the thread is about, by the task's id. Null or left out for no task. */
   taskId?: string | null
+}
+
+/** One entry of a folder, in the file tree. */
+export interface FileEntry {
+  name: string
+  /** Full path. */
+  path: string
+  kind: 'dir' | 'file'
+}
+
+/** A file to show: its text, or why it is not shown. */
+export type FileContent =
+  | { kind: 'text'; text: string; size: number }
+  | { kind: 'binary'; size: number }
+  | { kind: 'too-large'; size: number }
+
+/** How a search reads what is typed, as in VS Code. */
+export interface SearchOptions {
+  matchCase: boolean
+  wholeWord: boolean
+  /** What is typed is a regular expression, not plain text. */
+  regex: boolean
+  /** Files to include and to exclude: globs, separated by commas, like `src, *.ts, !*.test.ts`. */
+  include: string
+  exclude: string
+}
+
+export const PLAIN_SEARCH: SearchOptions = {
+  matchCase: false,
+  wholeWord: false,
+  regex: false,
+  include: '',
+  exclude: ''
+}
+
+/** One line found by a search. */
+export interface SearchHit {
+  /** Relative to the folder searched. */
+  file: string
+  line: number
+  text: string
+}
+
+/** A terminal of a workspace, or of one of its threads. */
+export interface TerminalInfo {
+  id: string
+  workspaceId: string
+  /** The thread it belongs to: its commands go there. Null for the workspace's own terminals. */
+  threadId: string | null
+  title: string
+  /** The folder its shell is in, as last asked of the system. */
+  cwd: string
 }
 
 export interface TaskBoardChange {
@@ -297,6 +363,8 @@ export interface SessionHistory {
 export interface SmokeRun {
   cwd: string
   prompt: string
+  /** The mode the thread starts in. Left out: as any new thread. */
+  mode?: PermissionModeName
 }
 
 export interface SmokeReport {
@@ -332,6 +400,10 @@ export interface AmorApi {
   interrupt(threadId: string): Promise<void>
   stopTask(threadId: string, taskId: string): Promise<void>
   setPermissionMode(threadId: string, mode: PermissionModeName): Promise<void>
+  /** The models Claude Code offers. Asked of an open thread. */
+  listModels(threadId: string): Promise<ModelOption[]>
+  /** Switches the thread's model, from its next turn on. Null: back to the one from my settings. */
+  setModel(threadId: string, model: string | null): Promise<void>
   resolveApproval(threadId: string, requestId: string, decision: ApprovalDecision): Promise<void>
   listSessions(dir: string): Promise<SessionSummary[]>
   /** Sessions made in VS Code or a terminal that are in no workspace yet. */
@@ -347,6 +419,10 @@ export interface AmorApi {
   /** Brings every hidden session back to the unsorted list. */
   unhideSessions(): Promise<UnsortedSessions>
   onThreadEvent(listener: (envelope: ThreadEventEnvelope) => void): () => void
+  /** A notification was clicked: the window shows that thread. */
+  onShowThread(listener: (threadId: string) => void): () => void
+  /** I opened the thread, or its answer came while it was open. */
+  markSeen(threadId: string): Promise<void>
   /** Gives a thread another name in the list. */
   renameThread(threadId: string, title: string): Promise<void>
   /** Links a thread to a task by the task's id, or removes the link with null. */
@@ -354,6 +430,41 @@ export interface AmorApi {
   /** Links a thread to a step of its task by the step's id, or to the whole task with null. */
   linkStep(threadId: string, stepId: string | null): Promise<void>
   /** The colours I gave the tasks of a workspace, by task id. Tasks not in it have their default. */
+  /** The folders whose files a workspace shows: its threads' folders, its tasks folder, and the ones I added. */
+  fileRoots(workspaceId: string): Promise<string[]>
+  /** Asks for a folder to add to a workspace's file roots. Gives the roots back, unchanged if none was chosen. */
+  addFileRoot(workspaceId: string): Promise<string[]>
+  listFolder(dir: string): Promise<FileEntry[]>
+  readFile(path: string): Promise<FileContent>
+  searchFiles(
+    root: string,
+    query: string,
+    options?: SearchOptions
+  ): Promise<{ hits: SearchHit[]; more: boolean }>
+  /** Every file under a folder, relative to it: what `@` offers. */
+  allFiles(root: string): Promise<string[]>
+  /** Which of these paths are files of the workspace; relative ones are taken from `cwd`. */
+  existingFiles(paths: string[], cwd: string): Promise<string[]>
+  revealFile(path: string): Promise<void>
+  /** Follows the files of one folder; the window hears of changes through onFilesChanged. */
+  watchFiles(root: string): Promise<void>
+  onFilesChanged(listener: (root: string) => void): () => void
+  /** Starts a terminal in a workspace, in `cwd`, or my home folder; with a thread, it is that thread's. */
+  createTerminal(
+    workspaceId: string,
+    cwd: string | null,
+    cols: number,
+    rows: number,
+    threadId?: string | null
+  ): Promise<TerminalInfo>
+  listTerminals(workspaceId: string): Promise<TerminalInfo[]>
+  writeTerminal(id: string, data: string): Promise<void>
+  resizeTerminal(id: string, cols: number, rows: number): Promise<void>
+  /** Types a command into a terminal without running it, with a `cd` to `folder` first when the shell is elsewhere. */
+  typeInTerminal(id: string, command: string, folder: string | null): Promise<void>
+  closeTerminal(id: string): Promise<void>
+  onTerminalData(listener: (message: { id: string; data: string }) => void): () => void
+  onTerminalExit(listener: (message: { id: string; code: number }) => void): () => void
   /** Each workspace's ticket link pattern, `{id}` standing for the ticket id. */
   ticketUrls(): Promise<Record<string, string | null>>
   /** Sets or clears (null or empty) a workspace's ticket link pattern. Gives all of them back. */

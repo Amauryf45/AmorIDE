@@ -2,11 +2,30 @@
 //
 //   ⌘K  palette          ⌘N  new thread        ⌘J  next thread that needs me
 //   ⌘.  stop the turn    ⌘↵  allow             ⌘⌫  deny
+//   ⌃`  the open thread's terminal, else the terminals panel
+//   ⌘1…⌘9  the workspaces, in order
 //   Esc closes the window in front (handled where the window is)
 
 import { useEffect } from 'react'
 import { nextNeedsYou, openNewThread, showSessions, stop, togglePalette } from './actions'
 import { frontOf, useApp } from './store'
+import { toggleTerminals, toggleThreadTerminal } from './terminal-actions'
+
+/**
+ * ⌃` shows or hides the terminals, as in VS Code: Control with the key that
+ * types a backtick. On a French Mac keyboard that key (left of Enter) is a dead
+ * key, so the browser reports "Dead" and not the backtick: it is known by its place.
+ */
+export function isTerminalToggle(
+  event: Pick<KeyboardEvent, 'ctrlKey' | 'metaKey' | 'altKey' | 'key' | 'code'>
+): boolean {
+  if (!event.ctrlKey || event.metaKey || event.altKey) return false
+  return (
+    event.key === '`' ||
+    event.code === 'Backquote' ||
+    (event.key === 'Dead' && event.code === 'Backslash')
+  )
+}
 
 /** True when the key goes to a text field that has something in it: it then keeps its usual meaning. */
 function typingIn(target: EventTarget | null): boolean {
@@ -29,6 +48,15 @@ function firstApproval(): { threadId: string; requestId: string } | undefined {
 
 export function useShortcuts(): void {
   useEffect(() => {
+    // Caught before the terminal screen sees it, so ⌃` also hides the panel from inside a shell.
+    const onToggle = (event: KeyboardEvent): void => {
+      if (!isTerminalToggle(event)) return
+      event.preventDefault()
+      event.stopPropagation()
+      // In a thread, its own terminal; elsewhere, the panel.
+      const thread = frontOf(useApp.getState()).thread
+      void (thread ? toggleThreadTerminal(thread) : toggleTerminals())
+    }
     const onKey = (event: KeyboardEvent): void => {
       if (!event.metaKey || event.altKey || event.ctrlKey) {
         // Esc on the unsorted sessions goes back to the dashboard, when nothing else uses it.
@@ -74,7 +102,11 @@ export function useShortcuts(): void {
         }
       }
     }
+    window.addEventListener('keydown', onToggle, { capture: true })
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onToggle, { capture: true })
+      window.removeEventListener('keydown', onKey)
+    }
   }, [])
 }

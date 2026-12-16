@@ -1,7 +1,8 @@
+import { toggleThreadTerminal } from './terminal-actions'
 import { Dialog, DropdownMenu } from 'radix-ui'
 import { useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { declineLink, linkStep, linkTask, removeThread, renameThread } from './actions'
+import { declineLink, linkStep, linkTask, openTaskOf, removeThread, renameThread } from './actions'
 import { shortFolder } from './sessions-model'
 import { boardOf, useApp } from './store'
 import { suggestTask, taskOptions } from './tasks-model'
@@ -28,6 +29,7 @@ export function ThreadHeader({ id }: { id: string }): React.JSX.Element {
   )
   const board = useApp(boardOf)
   const home = useApp((s) => s.home)
+  const terminalOpen = useApp((s) => s.threadTerminalOpen[id] ?? false)
   // The name being typed, while the thread is renamed.
   const [typed, setTyped] = useState<string>()
   // Enter and leaving the box both end the rename: only the first one counts.
@@ -89,7 +91,25 @@ export function ThreadHeader({ id }: { id: string }): React.JSX.Element {
             </Dialog.Title>
           )}
           <span className="truncate font-mono text-[12px] text-quiet" title={t.cwd}>
-            {t.taskId ? `${t.taskId}${t.stepId ? ` › ${t.stepId}` : ''} · ` : ''}
+            {t.taskId &&
+              (task ? (
+                <button
+                  type="button"
+                  onClick={() => openTaskOf(task.folder, t.stepId)}
+                  title={`Open ${task.title}`}
+                  data-testid="open-thread-task"
+                  className="underline decoration-hair underline-offset-2 hover:text-ink hover:decoration-mark"
+                >
+                  {t.taskId}
+                  {t.stepId ? ` › ${t.stepId}` : ''}
+                </button>
+              ) : (
+                <>
+                  {t.taskId}
+                  {t.stepId ? ` › ${t.stepId}` : ''}
+                </>
+              ))}
+            {t.taskId ? ' · ' : ''}
             {shortFolder(t.cwd, home)}
           </span>
         </div>
@@ -116,6 +136,16 @@ export function ThreadHeader({ id }: { id: string }): React.JSX.Element {
           </span>
         )}
         <StateTag state={t.state} />
+        <button
+          type="button"
+          onClick={() => void toggleThreadTerminal(id)}
+          aria-pressed={terminalOpen}
+          title="This thread's own terminal: the commands it sends go there"
+          data-testid="thread-terminal-toggle"
+          className={buttonClass(terminalOpen ? 'primary' : 'secondary', 'sm')}
+        >
+          Terminal <Kbd>⌃`</Kbd>
+        </button>
         <Dialog.Close data-testid="close-window" className={buttonClass('secondary', 'sm')}>
           Close <Kbd>esc</Kbd>
         </Dialog.Close>

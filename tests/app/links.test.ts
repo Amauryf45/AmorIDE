@@ -361,3 +361,18 @@ describe('the colour of a task (redesign R4, R5)', () => {
     await w.page.keyboard.press('Escape')
   })
 })
+
+// Last: it leaves a task open and one more thread on it.
+describe('a thread linked to a task', () => {
+  it('opens its task, at its step, from the thread header', async () => {
+    await w.newThread('DEMO-101', 't1.2')
+    await w.page.getByTestId('open-thread-task').click()
+    await w.page.getByTestId('thread-window').waitFor({ state: 'detached' })
+    await expect
+      .poll(() => w.page.getByTestId('task-title-bar').innerText())
+      .toContain('Add a dark mode')
+    // At the thread's step: its file shows, not the plan.
+    await w.page.getByTestId('task-step-file').waitFor()
+    await w.page.getByText('Start a thread on step t1.2').waitFor()
+  })
+})

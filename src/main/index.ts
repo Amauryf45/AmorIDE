@@ -1,16 +1,29 @@
-import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, shell } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Notification,
+  net,
+  protocol,
+  powerSaveBlocker,
+  shell
+} from 'electron'
 import type { IpcMainEvent, IpcMainInvokeEvent } from 'electron'
-import { mkdirSync, mkdtempSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync } from 'node:fs'
 import { lstat } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { extname, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import type { PermissionModeName, SmokeReport, SmokeRun } from '../shared/types'
 import { FakeBackend } from './backend/fake'
 import { SdkBackend } from './backend/sdk'
 import type { ThreadEventSink } from './backend/types'
 import { Store } from './store'
 import { TaskService } from './task-service'
-import { ThreadService } from './thread-service'
+import { FileService } from './files'
+import { TerminalService } from './terminals'
+import { ThreadService, type Attention } from './thread-service'
 import {
   checkTicketUrl,
   checkDecision,
@@ -22,6 +35,7 @@ import {
   checkPosition,
   checkSessionIds,
   checkTaskId,
+  checkSearchOptions,
   checkText,
   checkTitle,
   checkWorkspace
@@ -70,6 +84,13 @@ app.setPath(
       : join(app.getPath('appData'), 'amoride'))
 )
 
+// Images of the Markdown files shown in the viewer, and nothing else, load
+// through this scheme: only image files inside the workspace's folders.
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'amor-file', privileges: { standard: true, secure: true, supportFetchAPI: true } }
+])
+const IMAGE = new Set(['.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.avif', '.bmp', '.ico'])
+
 // One AmorIDE at a time on the same data: two would write the same store and
 // resume the same Claude sessions. The one already open comes to the front.
 if (!app.requestSingleInstanceLock()) {
@@ -101,30 +122,104 @@ function openStore(): Store {
 }
 
 const store = openStore()
+const ATTENTION_TEXT: Record<Attention, string> = {
+  'needs-you': 'Needs you',
+  answered: 'Claude answered',
+  stopped: 'The turn ended early'
+}
+
+/**
+ * Tells me with a macOS notification that a thread needs me or answered, only
+ * while AmorIDE is not the app in front: when it is, the dock already shows it.
+ * Clicking the notification brings the window back on that thread. Says what
+ * happened, never what was written.
+ */
+function notify(threadId: string, why: Attention): void {
+  if (hideWindow || !Notification.isSupported()) return
+  if (BrowserWindow.getFocusedWindow()) return
+  const thread = store.thread(threadId)
+  if (!thread) return
+  const notification = new Notification({ title: thread.title, body: ATTENTION_TEXT[why] })
+  notification.on('click', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.show()
+    mainWindow.focus()
+    mainWindow.webContents.send('thread:show', threadId)
+  })
+  notification.show()
+}
+
 const threads = new ThreadService({
   store,
   createBackend: (sink) => (useFake ? new FakeBackend(sink) : new SdkBackend(sink)),
   toWindow,
-  idleHoldMs: 300
+  idleHoldMs: 300,
+  onAttention: notify
 })
 
+/** The workspaces in use. Grows when one is made, shrinks when one is put away. */
 const workspaceIds = store.workspaces().map((workspace) => workspace.id)
 
-/** One board per workspace, each watching its own tasks folder. */
-const boards = new Map(
-  workspaceIds.map((workspaceId) => [
-    workspaceId,
-    new TaskService({
-      store,
-      workspaceId,
-      onChange: (board) => {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send('tasks:changed', { workspaceId, board })
-        }
-      }
-    })
-  ])
+/**
+ * The folders whose files a workspace shows, most used first: the folders of
+ * its threads, its tasks folder, and the ones I added. Only those that exist.
+ */
+function fileRootsOf(workspaceId: string): string[] {
+  const fromThreads = store
+    .threads()
+    .filter((thread) => thread.workspaceId === workspaceId)
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .map((thread) => thread.cwd)
+  const tasksDir = store.tasksDir(workspaceId)
+  const all = [...fromThreads, ...(tasksDir ? [tasksDir] : []), ...store.extraFolders(workspaceId)]
+  return [...new Set(all)].filter((folder) => existsSync(folder))
+}
+
+/** The window may reach the files of any workspace's folders, and nothing else. */
+const files = new FileService(
+  () => workspaceIds.flatMap(fileRootsOf),
+  (root) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('files:changed', root)
+  }
 )
+/** Terminals: what they print goes straight to the window. */
+const terminals = new TerminalService({
+  data: (id, data) => {
+    if (mainWindow && !mainWindow.isDestroyed())
+      mainWindow.webContents.send('terminal:data', { id, data })
+  },
+  exit: (id, code) => {
+    if (mainWindow && !mainWindow.isDestroyed())
+      mainWindow.webContents.send('terminal:exit', { id, code })
+  }
+})
+
+/** A size in characters, from the window: a whole number in a sane range. */
+function checkCells(value: unknown, max: number): number {
+  const number = Number(value)
+  if (!Number.isInteger(number) || number < 1 || number > max)
+    throw new Error('This size could not be read.')
+  return number
+}
+
+/** Only the folder shown is watched. */
+let watchedRoot: string | undefined
+
+function newBoard(workspaceId: string): TaskService {
+  return new TaskService({
+    store,
+    workspaceId,
+    onChange: (board) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('tasks:changed', { workspaceId, board })
+      }
+    }
+  })
+}
+
+/** One board per workspace, each watching its own tasks folder. */
+const boards = new Map(workspaceIds.map((workspaceId) => [workspaceId, newBoard(workspaceId)]))
 
 function boardOf(workspaceId: unknown): TaskService {
   return boards.get(checkWorkspace(workspaceId, workspaceIds))!
@@ -133,6 +228,8 @@ function boardOf(workspaceId: unknown): TaskService {
 function shutDown(): void {
   for (const board of boards.values()) board.close()
   threads.closeAll()
+  terminals.closeAll()
+  files.close()
   store.close()
 }
 
@@ -160,6 +257,65 @@ function registerIpc(): void {
     const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] })
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
+  handle('files:roots', (workspaceId: unknown) =>
+    fileRootsOf(checkWorkspace(workspaceId, workspaceIds))
+  )
+  handle('files:addRoot', async (workspaceId: unknown) => {
+    const workspace = checkWorkspace(workspaceId, workspaceIds)
+    if (mainWindow) {
+      const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] })
+      const folder = result.canceled ? undefined : result.filePaths[0]
+      if (folder) store.addExtraFolder(workspace, folder)
+    }
+    return fileRootsOf(workspace)
+  })
+  handle('files:list', (dir: unknown) => files.list(checkText(dir)))
+  handle('files:read', (path: unknown) => files.read(checkText(path)))
+  handle('files:search', (root: unknown, query: unknown, options: unknown) =>
+    files.search(checkText(root), checkText(query).slice(0, 500), checkSearchOptions(options))
+  )
+  handle('files:all', (root: unknown) => files.allFiles(checkText(root)))
+  handle('files:existing', (paths: unknown, cwd: unknown) => {
+    if (!Array.isArray(paths)) throw new Error('These paths could not be read.')
+    return files.existing(paths.map(checkText), checkText(cwd))
+  })
+  handle('files:reveal', async (path: unknown) => {
+    shell.showItemInFolder(await files.allowed(checkText(path)))
+  })
+  handle('files:watch', async (root: unknown) => {
+    const real = await files.allowed(checkText(root))
+    if (watchedRoot && watchedRoot !== real) files.unwatch(watchedRoot)
+    watchedRoot = real
+    files.watch(real)
+  })
+  handle(
+    'terminal:create',
+    (workspaceId: unknown, cwd: unknown, cols: unknown, rows: unknown, threadId: unknown) =>
+      terminals.create(
+        checkWorkspace(workspaceId, workspaceIds),
+        cwd === null ? undefined : (checkFolder(cwd) ?? undefined),
+        checkCells(cols, 1000),
+        checkCells(rows, 500),
+        threadId === null || threadId === undefined ? null : checkText(threadId)
+      )
+  )
+  handle('terminal:list', (workspaceId: unknown) =>
+    terminals.list(checkWorkspace(workspaceId, workspaceIds))
+  )
+  handle('terminal:write', (id: unknown, data: unknown) =>
+    terminals.write(checkText(id), checkText(data))
+  )
+  handle('terminal:resize', (id: unknown, cols: unknown, rows: unknown) =>
+    terminals.resize(checkText(id), checkCells(cols, 1000), checkCells(rows, 500))
+  )
+  handle('terminal:type', (id: unknown, command: unknown, folder: unknown) =>
+    terminals.type(
+      checkText(id),
+      checkText(command),
+      folder === null ? undefined : (checkFolder(folder) ?? undefined)
+    )
+  )
+  handle('terminal:close', (id: unknown) => terminals.close(checkText(id)))
   handle('workspaces:list', () => ({
     workspaces: store.workspaces(),
     activeId: store.activeWorkspace()
@@ -177,7 +333,12 @@ function registerIpc(): void {
   handle('thread:earlier', (threadId: string, before: unknown) =>
     threads.earlierHistory(threadId, checkPosition(before))
   )
-  handle('thread:close', (threadId: string) => threads.close(threadId))
+  handle('thread:close', (threadId: string) => {
+    threads.close(threadId)
+    // A removed thread's terminal goes with it.
+    terminals.closeOfThread(threadId)
+  })
+  handle('thread:seen', (threadId: string) => threads.markSeen(threadId))
   handle('thread:send', (threadId: string, text: string, images?: unknown) =>
     threads.send(threadId, text, checkImages(images))
   )
@@ -185,6 +346,10 @@ function registerIpc(): void {
     threads.stopTask(threadId, taskId)
   )
   handle('thread:interrupt', (threadId: string) => threads.interrupt(threadId))
+  handle('thread:models', (threadId: unknown) => threads.models(checkText(threadId)))
+  handle('thread:model', (threadId: unknown, model: unknown) =>
+    threads.setModel(checkText(threadId), model === null ? null : checkText(model).slice(0, 200))
+  )
   handle('thread:mode', (threadId: string, mode: PermissionModeName) =>
     threads.setPermissionMode(threadId, mode)
   )
@@ -260,7 +425,8 @@ function registerIpc(): void {
 function runSmoke(window: BrowserWindow): void {
   const run: SmokeRun = {
     cwd: process.env.AMORIDE_SMOKE_CWD ?? homedir(),
-    prompt: process.env.AMORIDE_SMOKE_PROMPT ?? 'Reply with exactly: hello from AmorIDE'
+    prompt: process.env.AMORIDE_SMOKE_PROMPT ?? 'Reply with exactly: hello from AmorIDE',
+    mode: (process.env.AMORIDE_SMOKE_MODE as PermissionModeName | undefined) || undefined
   }
   const timeout = setTimeout(
     () => {
@@ -323,6 +489,15 @@ function createWindow(): void {
 }
 
 void app.whenReady().then(() => {
+  protocol.handle('amor-file', async (request) => {
+    try {
+      const path = new URL(request.url).searchParams.get('path') ?? ''
+      if (!IMAGE.has(extname(path).toLowerCase())) return new Response(null, { status: 403 })
+      return await net.fetch(pathToFileURL(await files.allowed(path)).toString())
+    } catch {
+      return new Response(null, { status: 404 })
+    }
+  })
   // In development the Dock would show Electron's own icon: show AmorIDE's.
   if (!app.isPackaged && process.platform === 'darwin' && !hideWindow)
     app.dock?.setIcon(join(app.getAppPath(), 'resources', 'icon.png'))

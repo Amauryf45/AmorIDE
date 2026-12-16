@@ -18,6 +18,8 @@ const api: AmorApi = {
   stopTask: (threadId, taskId) => ipcRenderer.invoke('thread:stopTask', threadId, taskId),
   interrupt: (threadId) => ipcRenderer.invoke('thread:interrupt', threadId),
   setPermissionMode: (threadId, mode) => ipcRenderer.invoke('thread:mode', threadId, mode),
+  listModels: (threadId) => ipcRenderer.invoke('thread:models', threadId),
+  setModel: (threadId, model) => ipcRenderer.invoke('thread:model', threadId, model),
   resolveApproval: (threadId, requestId, decision) =>
     ipcRenderer.invoke('thread:approval', threadId, requestId, decision),
   listSessions: (dir) => ipcRenderer.invoke('sessions:list', dir),
@@ -31,6 +33,45 @@ const api: AmorApi = {
     ipcRenderer.on('thread:event', wrapped)
     return () => ipcRenderer.removeListener('thread:event', wrapped)
   },
+  onShowThread: (listener) => {
+    const wrapped = (_event: IpcRendererEvent, threadId: string): void => listener(threadId)
+    ipcRenderer.on('thread:show', wrapped)
+    return () => ipcRenderer.removeListener('thread:show', wrapped)
+  },
+  createTerminal: (workspaceId, cwd, cols, rows, threadId = null) =>
+    ipcRenderer.invoke('terminal:create', workspaceId, cwd, cols, rows, threadId),
+  listTerminals: (workspaceId) => ipcRenderer.invoke('terminal:list', workspaceId),
+  writeTerminal: (id, data) => ipcRenderer.invoke('terminal:write', id, data),
+  resizeTerminal: (id, cols, rows) => ipcRenderer.invoke('terminal:resize', id, cols, rows),
+  typeInTerminal: (id, command, folder) => ipcRenderer.invoke('terminal:type', id, command, folder),
+  closeTerminal: (id) => ipcRenderer.invoke('terminal:close', id),
+  onTerminalData: (listener) => {
+    const wrapped = (_event: IpcRendererEvent, message: { id: string; data: string }): void =>
+      listener(message)
+    ipcRenderer.on('terminal:data', wrapped)
+    return () => ipcRenderer.removeListener('terminal:data', wrapped)
+  },
+  onTerminalExit: (listener) => {
+    const wrapped = (_event: IpcRendererEvent, message: { id: string; code: number }): void =>
+      listener(message)
+    ipcRenderer.on('terminal:exit', wrapped)
+    return () => ipcRenderer.removeListener('terminal:exit', wrapped)
+  },
+  fileRoots: (workspaceId) => ipcRenderer.invoke('files:roots', workspaceId),
+  addFileRoot: (workspaceId) => ipcRenderer.invoke('files:addRoot', workspaceId),
+  listFolder: (dir) => ipcRenderer.invoke('files:list', dir),
+  readFile: (path) => ipcRenderer.invoke('files:read', path),
+  searchFiles: (root, query, options) => ipcRenderer.invoke('files:search', root, query, options),
+  allFiles: (root) => ipcRenderer.invoke('files:all', root),
+  existingFiles: (paths, cwd) => ipcRenderer.invoke('files:existing', paths, cwd),
+  revealFile: (path) => ipcRenderer.invoke('files:reveal', path),
+  watchFiles: (root) => ipcRenderer.invoke('files:watch', root),
+  onFilesChanged: (listener) => {
+    const wrapped = (_event: IpcRendererEvent, root: string): void => listener(root)
+    ipcRenderer.on('files:changed', wrapped)
+    return () => ipcRenderer.removeListener('files:changed', wrapped)
+  },
+  markSeen: (threadId) => ipcRenderer.invoke('thread:seen', threadId),
   renameThread: (threadId, title) => ipcRenderer.invoke('thread:rename', threadId, title),
   linkThread: (threadId, taskId) => ipcRenderer.invoke('thread:link', threadId, taskId),
   linkStep: (threadId, stepId) => ipcRenderer.invoke('thread:linkStep', threadId, stepId),

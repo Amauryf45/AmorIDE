@@ -10,6 +10,7 @@ import type {
 } from '../../shared/types'
 import { EMPTY_DRAFT, restore, toImages, withDraft, type Draft } from './drafts'
 import { NOTE_ALONE_TEXT, folderName, runningTasks, withTaskNote } from './model'
+import { forgetThreadTerminal, listenToTerminals } from './terminal-actions'
 import { boardOf, frontOf, setFront, useApp, NO_FRONT, type NewThreadForm } from './store'
 
 /** The message of an error, without the wrapping Electron adds to errors from the main process. */
@@ -60,11 +61,12 @@ export function connect(): void {
   window.api.onThreadEvent(({ threadId, event }) => {
     dispatch({ type: 'event', id: threadId, event, at: Date.now() })
     // An answer that arrives in the open window is read as it comes.
-    if (event.kind === 'result' && frontOf(get()).thread === threadId)
-      dispatch({ type: 'seen', id: threadId })
+    if (event.kind === 'result' && frontOf(get()).thread === threadId) markSeen(threadId)
     smokeEvent(threadId, event)
   })
-  window.api.onSmokeRun((run) => void smokeRun(run.cwd, run.prompt))
+  window.api.onShowThread(showNotifiedThread)
+  listenToTerminals()
+  window.api.onSmokeRun((run) => void smokeRun(run.cwd, run.prompt, run.mode))
 
   // A clock: every second while a subagent runs, otherwise twice a minute.
   const tick = (): void => {
@@ -85,6 +87,17 @@ export function switchWorkspace(id: string): void {
 /** Opens a task from the dashboard. The thread dock then shows its threads. */
 export function openTask(folder: string): void {
   setFront({ task: folder, step: undefined, showAll: false, view: 'board' })
+}
+
+/** Opens a task from one of its threads, at the thread's step: the thread's window steps aside. */
+export function openTaskOf(folder: string, step: string | null): void {
+  setFront({
+    task: folder,
+    step: step ?? undefined,
+    showAll: false,
+    view: 'board',
+    thread: undefined
+  })
 }
 
 /** Back to the dashboard: no task, no step. */
@@ -109,7 +122,22 @@ export function showSessions(show: boolean): void {
 /** Brings a thread up in its window. */
 export function showThread(id: string): void {
   setFront({ thread: id })
+  markSeen(id)
+}
+
+/** Nothing left unread in a thread, here and in what the app keeps across restarts. */
+function markSeen(id: string): void {
+  if (!get().threads.find((t) => t.id === id)?.unread) return
   dispatch({ type: 'seen', id })
+  void window.api.markSeen(id)
+}
+
+/** A notification was clicked: its thread comes up, in its own workspace. */
+function showNotifiedThread(id: string): void {
+  const thread = get().threads.find((t) => t.id === id)
+  if (!thread) return
+  if (thread.workspaceId !== get().workspaceId) switchWorkspace(thread.workspaceId)
+  showThread(id)
 }
 
 export function hideThread(): void {
@@ -315,6 +343,7 @@ export async function removeThread(id: string): Promise<void> {
     return
   }
   hideThread()
+  forgetThreadTerminal(id)
   dispatch({ type: 'removed', id })
   useApp.setState((s) => ({ drafts: withDraft(s.drafts, id, () => EMPTY_DRAFT) }))
 }
@@ -410,11 +439,42 @@ export async function changeMode(id: string, mode: PermissionModeName): Promise<
   dispatch({ type: 'mode', id, mode })
 }
 
+/** Claude Code's list of models, asked once of an open thread. */
+export async function loadModels(id: string): Promise<void> {
+  if (get().models) return
+  try {
+    useApp.setState({ models: await window.api.listModels(id) })
+  } catch {
+    // Asked again the next time a thread opens.
+  }
+}
+
+export async function changeModel(id: string, model: string | null): Promise<void> {
+  try {
+    await window.api.setModel(id, model)
+    dispatch({ type: 'model', id, model })
+  } catch (error) {
+    noteIn(id, `The model was not changed: ${reasonOf(error)}`)
+  }
+}
+
 export function stopTask(id: string, taskId: string): void {
   void window.api.stopTask(id, taskId)
 }
 
 // --- Tasks -----------------------------------------------------------------
+
+/** Reads the board of the workspace in front again: after an error, or when asked. */
+export async function reloadBoard(): Promise<void> {
+  const workspaceId = get().workspaceId
+  try {
+    const board = await window.api.getTaskBoard(workspaceId)
+    useApp.setState((s) => ({ boards: { ...s.boards, [workspaceId]: board } }))
+  } catch (error) {
+    const board = { ...boardOf(get()), tasks: [], error: reasonOf(error) }
+    useApp.setState((s) => ({ boards: { ...s.boards, [workspaceId]: board } }))
+  }
+}
 
 export async function setTasksDir(dir: string): Promise<void> {
   const workspaceId = get().workspaceId
@@ -474,11 +534,16 @@ export function readTaskFile(folder: string, file: string): Promise<string> {
 let smoke:
   { threadId?: string; deltas: number; text: string; rawTypes: Record<string, number> } | undefined
 
-async function smokeRun(cwd: string, prompt: string): Promise<void> {
+async function smokeRun(cwd: string, prompt: string, mode?: PermissionModeName): Promise<void> {
   smoke = { deltas: 0, text: '', rawTypes: {} }
   try {
     const { activeId: workspaceId } = await window.api.listWorkspaces()
-    const id = await window.api.startThread({ workspaceId, cwd, title: 'Smoke test' })
+    const id = await window.api.startThread({
+      workspaceId,
+      cwd,
+      title: 'Smoke test',
+      permissionMode: mode
+    })
     smoke.threadId = id
     dispatch({ type: 'created', id, workspaceId, cwd, title: 'Smoke test' })
     useApp.setState({ workspaceId })

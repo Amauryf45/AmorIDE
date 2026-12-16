@@ -27,6 +27,10 @@ export interface StoredThread {
   taskNoteFor: string | null
   /** The permission mode the thread was last in. Null when none was ever seen. */
   permissionMode: PermissionModeName | null
+  /** The model I chose for the thread. Null: the one from my settings. */
+  model: string | null
+  /** A turn ended and I have not opened the thread since. */
+  unread: boolean
   /** The state the thread was last known to be in. */
   lastState: ThreadState
   createdAt: number
@@ -92,7 +96,11 @@ const MIGRATIONS: string[] = [
   // How a ticket id becomes a link in this workspace, like https://example.com/browse/{id}.
   `ALTER TABLE workspaces ADD COLUMN ticket_url TEXT;`,
   // The permission mode a thread was last in, so it opens again in it.
-  `ALTER TABLE threads ADD COLUMN permission_mode TEXT;`
+  `ALTER TABLE threads ADD COLUMN permission_mode TEXT;`,
+  // An answer that came while I was not looking at the thread, kept until I open it.
+  `ALTER TABLE threads ADD COLUMN unread INTEGER NOT NULL DEFAULT 0;`,
+  // The model I chose for a thread, so it opens again on it.
+  `ALTER TABLE threads ADD COLUMN model TEXT;`
 ]
 
 interface ThreadRow {
@@ -105,6 +113,8 @@ interface ThreadRow {
   step_id: string | null
   task_note_for: string | null
   permission_mode: string | null
+  model: string | null
+  unread: number
   last_state: string
   created_at: number
   updated_at: number
@@ -121,6 +131,8 @@ function fromRow(row: ThreadRow): StoredThread {
     stepId: row.step_id,
     taskNoteFor: row.task_note_for,
     permissionMode: row.permission_mode as PermissionModeName | null,
+    model: row.model,
+    unread: row.unread === 1,
     lastState: row.last_state as ThreadState,
     createdAt: row.created_at,
     updatedAt: row.updated_at
@@ -326,8 +338,41 @@ export class Store {
    * Remembers that the question about telling Claude was answered for this
    * task. Answering is not the thread doing something: the time is left alone.
    */
+  setUnread(id: string, unread: boolean): void {
+    this.db.prepare('UPDATE threads SET unread = ? WHERE id = ?').run(unread ? 1 : 0, id)
+  }
+
+  setModel(id: string, model: string | null): void {
+    this.db.prepare('UPDATE threads SET model = ? WHERE id = ?').run(model, id)
+  }
+
   setPermissionMode(id: string, mode: PermissionModeName): void {
     this.db.prepare('UPDATE threads SET permission_mode = ? WHERE id = ?').run(mode, id)
+  }
+
+  /** Folders I added to a workspace's files, beyond its threads' folders and its tasks folder. */
+  extraFolders(workspaceId: string): string[] {
+    const row = this.db
+      .prepare('SELECT value FROM settings WHERE key = ?')
+      .get(`folders:${workspaceId}`) as { value: string } | undefined
+    try {
+      const list = JSON.parse(row?.value ?? '[]') as unknown
+      return Array.isArray(list)
+        ? list.filter((entry): entry is string => typeof entry === 'string')
+        : []
+    } catch {
+      return []
+    }
+  }
+
+  addExtraFolder(workspaceId: string, folder: string): void {
+    const list = [...new Set([...this.extraFolders(workspaceId), folder])]
+    this.db
+      .prepare(
+        `INSERT INTO settings (key, value) VALUES (?, ?)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value`
+      )
+      .run(`folders:${workspaceId}`, JSON.stringify(list))
   }
 
   /** The mode I last chose for a thread: new threads start in it. */

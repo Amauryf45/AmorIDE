@@ -13,6 +13,7 @@ import type {
   ApprovalDecision,
   HistoryItem,
   ImageAttachment,
+  ModelOption,
   PermissionModeName,
   SessionHistory,
   SessionSummary,
@@ -137,6 +138,7 @@ interface FakeThread {
   cwd: string
   sessionId: string
   mode: PermissionModeName
+  model: string | undefined
   /** Turns wait for each other, like messages sent to a busy thread. */
   queue: Promise<void>
   /** The turn that is running, if any. Aborting it is what Stop does. */
@@ -289,6 +291,27 @@ const SCENARIOS: Record<string, Scenario> = {
   },
 
   /** One subagent that runs until it is stopped. */
+  /** A command to run in a terminal, with a placeholder for a value Claude does not have. */
+  command: async (s) => {
+    await s.say('Run this in the folder:\n\n```bash\necho "hello <NAME>"\n```')
+  },
+
+  /** Claude's todo list, kept item by item as Claude Code does in an SDK session. */
+  todos: async (s) => {
+    for (const subject of ['Read the notes', 'Write the summary', 'Check the links']) {
+      await s.tool('TaskCreate', {
+        subject,
+        description: subject,
+        activeForm: `Doing: ${subject.toLowerCase()}`
+      })
+    }
+    await s.tool('TaskUpdate', { taskId: '1', status: 'in_progress' })
+    await s.pause()
+    await s.tool('TaskUpdate', { taskId: '1', status: 'completed' })
+    await s.tool('TaskUpdate', { taskId: '2', status: 'in_progress' })
+    await s.say('One done, two to go.')
+  },
+
   'slow subagent': async (s) => {
     await s.tool('Agent', { description: 'Watch the folder' })
     s.startTask(
@@ -314,6 +337,13 @@ export interface FakeOptions {
   stepMs?: number
 }
 
+/** The models the fake offers, shaped like Claude Code's list. */
+const FAKE_MODELS: ModelOption[] = [
+  { value: 'default', label: 'Default (recommended)', description: 'The model from the settings' },
+  { value: 'fake-large', label: 'Fake Large', description: 'For hard work' },
+  { value: 'fake-small', label: 'Fake Small', description: 'For quick answers' }
+]
+
 export class FakeBackend implements ThreadBackend {
   private threads = new Map<string, FakeThread>()
   private readonly stepMs: number
@@ -332,6 +362,7 @@ export class FakeBackend implements ThreadBackend {
       cwd: options.cwd,
       sessionId: options.resume ?? `fake-session-${id.slice(0, 8)}`,
       mode: options.permissionMode ?? 'default',
+      model: options.model,
       queue: Promise.resolve(),
       turn: undefined,
       pending: new Map(),
@@ -367,6 +398,15 @@ export class FakeBackend implements ThreadBackend {
 
   async setPermissionMode(threadId: string, mode: PermissionModeName): Promise<void> {
     this.mustGet(threadId).mode = mode
+  }
+
+  async models(threadId: string): Promise<ModelOption[]> {
+    this.mustGet(threadId)
+    return FAKE_MODELS
+  }
+
+  async setModel(threadId: string, model: string | undefined): Promise<void> {
+    this.mustGet(threadId).model = model
   }
 
   resolveApproval(threadId: string, requestId: string, decision: ApprovalDecision): void {
@@ -435,7 +475,7 @@ export class FakeBackend implements ThreadBackend {
     this.emit(thread.id, {
       kind: 'init',
       sessionId: thread.sessionId,
-      model: 'fake-model',
+      model: thread.model ?? 'fake-model',
       cwd: thread.cwd,
       permissionMode: thread.mode,
       claudeCodeVersion: 'fake',

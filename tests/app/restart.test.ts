@@ -123,3 +123,29 @@ describe('my answer about telling Claude the task, across a restart', () => {
     expect(await win.page.getByTestId('task-note-question').count()).toBe(0)
   })
 })
+
+describe('an answer I have not read, across a restart (2.12)', () => {
+  it('is still marked after the restart, until I open the thread', async () => {
+    let win = await restart()
+    // The subagents report after the turn: that answer comes with the window closed.
+    await win.newThread()
+    await win.send('scenario: subagents')
+    await win.waitForState('background')
+    await win.page.keyboard.press('Escape')
+    await win.page.getByTestId('thread-window').waitFor({ state: 'detached' })
+    const unread = (): ReturnType<AppWindow['page']['locator']> =>
+      win.page.locator('[data-testid="thread-row"][data-unread="true"]')
+    await unread().waitFor({ timeout: 5000 })
+
+    win = await restart()
+    await unread().waitFor()
+    expect(await unread().count()).toBe(1)
+    await unread().click()
+    await win.page.getByText('Resumed here.').waitFor()
+    await win.closeWindow()
+
+    win = await restart()
+    await rows(win).first().waitFor()
+    expect(await unread().count()).toBe(0)
+  })
+})

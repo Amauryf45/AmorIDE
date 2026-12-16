@@ -14,6 +14,7 @@ import type {
   AssistantBlock,
   HistoryItem,
   ImageAttachment,
+  ModelOption,
   PermissionModeName,
   SessionHistory,
   SessionSummary,
@@ -93,6 +94,11 @@ function childEnv(): Record<string, string | undefined> {
   delete env.CLAUDECODE
   delete env.CLAUDE_CODE_ENTRYPOINT
   delete env.CLAUDE_CODE_SSE_PORT
+  // A Claude Code started through the SDK has no todo list tools unless asked
+  // for; the thread window shows that list (task 2.11). Checked on 2026-12-15:
+  // with these on, Claude keeps its list with TaskCreate and TaskUpdate.
+  env.CLAUDE_CODE_ENABLE_TASKS ??= 'true'
+  env.CLAUDE_CODE_ENABLE_TODO_TOOLS ??= 'true'
   return env
 }
 
@@ -201,6 +207,7 @@ export class SdkBackend implements ThreadBackend {
       cwd: options.cwd,
       resume: options.resume,
       permissionMode: options.permissionMode,
+      model: options.model,
       includePartialMessages: true,
       settingSources: settingSourcesOverride(),
       pathToClaudeCodeExecutable: unpackedClaudePath(),
@@ -280,6 +287,15 @@ export class SdkBackend implements ThreadBackend {
 
   async setPermissionMode(threadId: string, mode: PermissionModeName): Promise<void> {
     await this.mustGet(threadId).query.setPermissionMode(mode)
+  }
+
+  async models(threadId: string): Promise<ModelOption[]> {
+    const models = await this.mustGet(threadId).query.supportedModels()
+    return models.map((m) => ({ value: m.value, label: m.displayName, description: m.description }))
+  }
+
+  async setModel(threadId: string, model: string | undefined): Promise<void> {
+    await this.mustGet(threadId).query.setModel(model)
   }
 
   resolveApproval(threadId: string, requestId: string, decision: ApprovalDecision): void {

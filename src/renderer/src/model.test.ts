@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { SlashCommandInfo, ThreadEvent } from '../../shared/types'
 import {
   NO_CHOICE,
+  todoText,
+  todosAfter,
   ago,
   answerOf,
   answersOf,
@@ -406,7 +408,9 @@ describe('threads kept from an earlier run', () => {
         stepId: null,
         taskNoteFor: 'DEMO-7',
         lastActivity: 5000,
-        permissionMode: null
+        permissionMode: null,
+        model: null,
+        unread: false
       },
       {
         id: 't',
@@ -419,7 +423,9 @@ describe('threads kept from an earlier run', () => {
         stepId: null,
         taskNoteFor: null,
         lastActivity: 6000,
-        permissionMode: null
+        permissionMode: null,
+        model: null,
+        unread: false
       }
     ]
   }
@@ -712,7 +718,9 @@ describe('the name and the last activity of a thread', () => {
             awake: false,
             taskId: null,
             lastActivity: 7000,
-            permissionMode: null
+            permissionMode: null,
+            model: null,
+            unread: false
           }
         ]
       } as Action
@@ -817,7 +825,9 @@ describe('telling Claude about the task of a thread', () => {
             stepId: null,
             taskNoteFor: 'DEMO-7',
             lastActivity: 1,
-            permissionMode: null
+            permissionMode: null,
+            model: null,
+            unread: false
           }
         ]
       } as Action
@@ -846,7 +856,9 @@ describe('a thread whose session changed outside the app', () => {
         stepId: null,
         taskNoteFor: null,
         lastActivity: 1,
-        permissionMode: null
+        permissionMode: null,
+        model: null,
+        unread: false
       }
     ]
   }
@@ -922,5 +934,60 @@ describe('the step of a thread (R5)', () => {
     expect(same[0]).toBe(threads[0])
     threads = reducer(threads, { type: 'linked', id: 'a', taskId: 'DEMO-2' })
     expect(threads[0]).toMatchObject({ taskId: 'DEMO-2', stepId: null })
+  })
+})
+
+describe("Claude's todo list", () => {
+  const call = (name: string, input: unknown): ThreadEvent => ({
+    kind: 'assistant',
+    blocks: [{ type: 'tool_use', name, input }],
+    fromSubagent: false,
+    parentToolUseId: null
+  })
+  const write = (statuses: string[]): ThreadEvent =>
+    call('TodoWrite', {
+      todos: statuses.map((status, index) => ({
+        content: `Item ${index}`,
+        activeForm: `Doing item ${index}`,
+        status
+      }))
+    })
+
+  it('keeps the list TodoWrite wrote last, and not as a tool call in the conversation', () => {
+    const thread = threadAfter([
+      write(['in_progress', 'pending']),
+      write(['completed', 'in_progress'])
+    ])
+    expect(thread.todos.map((todo) => [todoText(todo), todo.status])).toEqual([
+      ['Item 0', 'completed'],
+      ['Doing item 1', 'in_progress']
+    ])
+    expect(thread.items).toEqual([])
+  })
+
+  it('builds the list one item at a time with TaskCreate and TaskUpdate', () => {
+    const thread = threadAfter([
+      call('TaskCreate', { subject: 'Read the notes', description: '', activeForm: 'Reading' }),
+      call('TaskCreate', { subject: 'Write it up', description: '' }),
+      call('TaskCreate', { subject: 'Not needed', description: '' }),
+      call('TaskUpdate', { taskId: '1', status: 'completed' }),
+      call('TaskUpdate', { taskId: '2', status: 'in_progress' }),
+      call('TaskUpdate', { taskId: '3', status: 'deleted' })
+    ])
+    expect(thread.todos.map((todo) => [todo.id, todoText(todo), todo.status])).toEqual([
+      ['1', 'Read the notes', 'completed'],
+      ['2', 'Write it up', 'in_progress']
+    ])
+    expect(thread.items).toEqual([])
+  })
+
+  it('reads nothing from a call it cannot use, and skips items it cannot read', () => {
+    expect(todosAfter([], 'TodoWrite', { other: 1 })).toBeUndefined()
+    expect(todosAfter([], 'TaskUpdate', { taskId: '9', status: 'completed' })).toBeUndefined()
+    expect(
+      todosAfter([], 'TodoWrite', {
+        todos: [{ content: 'Fine', status: 'pending' }, { status: 'odd' }]
+      })
+    ).toEqual([{ id: '1', content: 'Fine', activeForm: undefined, status: 'pending' }])
   })
 })

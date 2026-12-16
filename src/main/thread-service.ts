@@ -10,6 +10,7 @@ import type {
   ApprovalDecision,
   ImageAttachment,
   ImportSessionRequest,
+  ModelOption,
   NewThreadRequest,
   OpenedThread,
   PermissionModeName,
@@ -50,7 +51,12 @@ export interface ThreadServiceOptions {
   idleHoldMs?: number
   /** The clock, for tests. */
   now?: () => number
+  /** Called when a thread needs me, or a turn of it ended: the app may tell me with a notification. */
+  onAttention?: (threadId: string, why: Attention) => void
 }
+
+/** Why a thread wants a look: it asks me something, it answered, or its turn ended early. */
+export type Attention = 'needs-you' | 'answered' | 'stopped'
 
 export class ThreadService {
   private readonly store: Store
@@ -62,10 +68,14 @@ export class ThreadService {
   private opening = new Map<string, Promise<void>>()
   private closing = false
   private readonly now: () => number
+  private readonly onAttention: (threadId: string, why: Attention) => void
+  /** Threads I stopped myself: the end of that turn is no news. */
+  private stoppedByMe = new Set<string>()
 
   constructor(options: ThreadServiceOptions) {
     this.store = options.store
     this.now = options.now ?? Date.now
+    this.onAttention = options.onAttention ?? (() => undefined)
     this.tracker = new StateTracker(
       (threadId, event) => {
         this.remember(threadId, event)
@@ -88,6 +98,12 @@ export class ThreadService {
     // The mode it is in now, however it changed (a choice, or leaving plan mode): it opens again in it.
     else if (event.kind === 'mode' && isMode(event.mode))
       this.store.setPermissionMode(threadId, event.mode)
+    if (event.kind === 'state' && event.state === 'waiting') this.onAttention(threadId, 'needs-you')
+    if (event.kind === 'result' && !this.stoppedByMe.delete(threadId)) {
+      // Kept until the thread is opened: the window says so with markSeen.
+      this.store.setUnread(threadId, true)
+      this.onAttention(threadId, event.isError ? 'stopped' : 'answered')
+    }
     // A thread started in this run that changes state or ends a turn: this app
     // is the one using its session. What it writes is not a change from outside.
     if (event.kind === 'state' || event.kind === 'result') this.sessionInUse(threadId)
@@ -112,7 +128,9 @@ export class ThreadService {
       stepId: thread.stepId,
       taskNoteFor: thread.taskNoteFor,
       lastActivity: thread.updatedAt,
-      permissionMode: thread.permissionMode
+      permissionMode: thread.permissionMode,
+      model: thread.model,
+      unread: thread.unread
     }
   }
 
@@ -190,8 +208,9 @@ export class ThreadService {
               cwd: thread.cwd,
               title: thread.title,
               resume: thread.sessionId ?? undefined,
-              // It opens again in the mode it was last in.
-              permissionMode: thread.permissionMode ?? undefined
+              // It opens again in the mode it was last in, on the model I chose.
+              permissionMode: thread.permissionMode ?? undefined,
+              model: thread.model ?? undefined
             },
             threadId
           )
@@ -315,11 +334,38 @@ export class ThreadService {
   }
 
   interrupt(threadId: string): Promise<void> {
-    return this.backend.interrupt(this.mustBeAwake(threadId))
+    const awake = this.mustBeAwake(threadId)
+    // Only a turn that runs ends because of this; otherwise the next real answer would be missed.
+    if (['running', 'waiting', 'background'].includes(this.tracker.stateOf(threadId)))
+      this.stoppedByMe.add(threadId)
+    return this.backend.interrupt(awake)
+  }
+
+  /** I opened the thread, or its answer came while it was open: nothing left unread. */
+  markSeen(threadId: string): void {
+    this.store.setUnread(threadId, false)
   }
 
   stopTask(threadId: string, taskId: string): Promise<void> {
     return this.backend.stopTask(this.mustBeAwake(threadId), taskId)
+  }
+
+  /** Claude Code's list of models: the same for every thread, so asked once. */
+  private modelList: Promise<ModelOption[]> | undefined
+
+  models(threadId: string): Promise<ModelOption[]> {
+    if (!this.modelList) {
+      this.modelList = this.backend.models(this.mustBeAwake(threadId))
+      // A failed ask is asked again next time.
+      this.modelList.catch(() => (this.modelList = undefined))
+    }
+    return this.modelList
+  }
+
+  /** The thread's model, from its next turn on; kept for when it opens again. */
+  async setModel(threadId: string, model: string | null): Promise<void> {
+    await this.backend.setModel(this.mustBeAwake(threadId), model ?? undefined)
+    this.store.setModel(threadId, model)
   }
 
   async setPermissionMode(threadId: string, mode: PermissionModeName): Promise<void> {

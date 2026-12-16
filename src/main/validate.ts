@@ -2,13 +2,15 @@
 // files, so the main process does not trust it to have checked anything.
 
 import { isAbsolute } from 'node:path'
-import type {
-  ApprovalDecision,
-  ImageAttachment,
-  ImportSessionRequest,
-  NewThreadRequest,
-  PermissionModeName,
-  StartThreadOptions
+import {
+  PLAIN_SEARCH,
+  type ApprovalDecision,
+  type ImageAttachment,
+  type ImportSessionRequest,
+  type NewThreadRequest,
+  type PermissionModeName,
+  type SearchOptions,
+  type StartThreadOptions
 } from '../shared/types'
 
 const MODES: readonly string[] = [
@@ -214,4 +216,20 @@ export function checkTicketUrl(value: unknown): string | null {
 export function checkTitle(value: unknown): string {
   if (typeof value !== 'string' || !value.trim()) throw new Error('The thread needs a name.')
   return value.trim().replace(/\s+/g, ' ').slice(0, MAX_TITLE)
+}
+
+/** Search options from the window: anything missing or odd reads as the plain search. */
+export function checkSearchOptions(value: unknown): SearchOptions {
+  if (typeof value !== 'object' || value === null) return PLAIN_SEARCH
+  const given = value as Record<string, unknown>
+  const flag = (key: string): boolean => given[key] === true
+  const field = (key: string): string =>
+    typeof given[key] === 'string' ? (given[key] as string).slice(0, 1000) : ''
+  return {
+    matchCase: flag('matchCase'),
+    wholeWord: flag('wholeWord'),
+    regex: flag('regex'),
+    include: field('include'),
+    exclude: field('exclude')
+  }
 }
