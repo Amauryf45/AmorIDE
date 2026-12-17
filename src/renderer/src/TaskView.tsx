@@ -291,6 +291,9 @@ export function TaskView(): React.JSX.Element | null {
   // True while the list shrinks back into the rail: it stays on screen until then.
   const [closing, setClosing] = useState(false)
   const [compact, setCompact] = useState(false)
+  /** The task whose spec shows instead of its plan. Another task opens on its plan. */
+  const [specOf, setSpecOf] = useState<string>()
+  const setSpecShown = (shown: boolean): void => setSpecOf(shown ? front.task : undefined)
   const stepsOpenRef = useRef(false)
   const hoverOpened = useRef(false)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -301,7 +304,8 @@ export function TaskView(): React.JSX.Element | null {
   const running = useRef<Animation[]>([])
 
   const step = task?.subtasks.find((s) => s.id === front.step)
-  const file = step ? step.file : task?.entryFile
+  const spec = !step && specOf === front.task ? task?.specFile : undefined
+  const file = step ? step.file : (spec ?? task?.entryFile)
   const folder = task?.folder
   const key = `${folder}/${file}`
 
@@ -457,8 +461,9 @@ export function TaskView(): React.JSX.Element | null {
       setOpen(!stepsOpen)
     }
   }
-  const pick = (id: string | undefined): void => {
+  const pick = (id: string | undefined, showSpec = false): void => {
     selectStep(id)
+    setSpecShown(showSpec)
     close()
   }
   // The title shrinks once the document scrolls, and grows back near the top.
@@ -587,12 +592,12 @@ export function TaskView(): React.JSX.Element | null {
                   >
                     <button
                       type="button"
-                      aria-pressed={!step}
+                      aria-pressed={!step && !spec}
                       onClick={() => pick(undefined)}
                       data-testid="step-plan"
                       data-fade="text"
                       className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-[14px] font-medium ${
-                        step
+                        step || spec
                           ? 'border border-hair hover:border-mark'
                           : 'border-[1.5px] border-ink bg-track'
                       }`}
@@ -604,6 +609,25 @@ export function TaskView(): React.JSX.Element | null {
                         </span>
                       )}
                     </button>
+                    {task.specFile && (
+                      <button
+                        type="button"
+                        aria-pressed={Boolean(spec)}
+                        onClick={() => pick(undefined, true)}
+                        data-testid="step-spec"
+                        data-fade="text"
+                        className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-[14px] font-medium ${
+                          spec
+                            ? 'border-[1.5px] border-ink bg-track'
+                            : 'border border-hair hover:border-mark'
+                        }`}
+                      >
+                        Spec
+                        <span className="font-mono text-[12px] font-normal text-quiet">
+                          {task.specFile}
+                        </span>
+                      </button>
+                    )}
                     {task.subtasks.map((s, index) => {
                       const picked = s.id === front.step
                       const count = counts[index] ?? 0
@@ -778,9 +802,40 @@ export function TaskView(): React.JSX.Element | null {
               )}
 
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-hair pt-4 text-[12.5px] text-quiet">
-                <span className="font-semibold text-ink">
-                  {step ? `Step ${step.id} · ${TASK_STATUS_LABEL[step.status]}` : 'Plan'}
-                </span>
+                {!step && task.specFile ? (
+                  // The plan and the spec beside it: one shows at a time.
+                  <span
+                    role="group"
+                    aria-label="Plan or spec"
+                    className="inline-flex rounded-md border border-hair p-0.5"
+                  >
+                    {(
+                      [
+                        ['Plan', false, 'show-plan-page'],
+                        ['Spec', true, 'show-spec']
+                      ] as const
+                    ).map(([label, showSpec, testId]) => (
+                      <button
+                        key={label}
+                        type="button"
+                        aria-pressed={Boolean(spec) === showSpec}
+                        onClick={() => setSpecShown(showSpec)}
+                        data-testid={testId}
+                        className={`rounded-[4px] px-2.5 py-0.5 text-[12.5px] ${
+                          Boolean(spec) === showSpec
+                            ? 'bg-track font-semibold text-ink'
+                            : 'hover:text-ink'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </span>
+                ) : (
+                  <span className="font-semibold text-ink">
+                    {step ? `Step ${step.id} · ${TASK_STATUS_LABEL[step.status]}` : 'Plan'}
+                  </span>
+                )}
                 {file && <span className="font-mono">{file}</span>}
                 {step && (
                   <button
@@ -798,7 +853,7 @@ export function TaskView(): React.JSX.Element | null {
               )}
 
               {file ? (
-                <div data-testid={step ? 'task-step-file' : 'task-plan'}>
+                <div data-testid={step ? 'task-step-file' : spec ? 'task-spec' : 'task-plan'}>
                   {shown?.error ? (
                     <p className="m-0 text-[13px] text-err">
                       The file could not be read: {shown.error}

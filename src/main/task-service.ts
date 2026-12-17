@@ -72,7 +72,10 @@ export class TaskService {
   async readFile(folder: string, file: string): Promise<string> {
     const task = this.current.tasks.find((candidate) => candidate.folder === folder)
     const known =
-      task && (task.entryFile === file || task.subtasks.some((subtask) => subtask.file === file))
+      task &&
+      (task.entryFile === file ||
+        task.specFile === file ||
+        task.subtasks.some((subtask) => subtask.file === file))
     if (!task || !known) throw new Error('This file is not part of a task on the board.')
     const content = await readFile(join(task.folder, file), 'utf8')
     return splitFrontmatter(content)?.body ?? content

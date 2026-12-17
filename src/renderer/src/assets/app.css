@@ -193,6 +193,13 @@
   padding: 10px 12px;
   overflow-x: auto;
 }
+/* A code block is wrapped with its buttons: the wrapper takes the space below it. */
+.prose :where(.code-block) {
+  margin: 0 0 0.75em;
+}
+.prose .code-block > pre {
+  margin: 0;
+}
 .prose pre code {
   background: none;
   padding: 0;

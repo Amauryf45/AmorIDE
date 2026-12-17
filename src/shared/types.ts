@@ -86,6 +86,8 @@ export interface BoardTask {
   folder: string
   /** The file the task was read from, relative to the folder. Missing when there is none. */
   entryFile?: string
+  /** spec.md, when the folder has one and the task was not read from it. */
+  specFile?: string
   /** When the task was opened: its `created` field, an older "**Created:**" line, or the day its folder was made. */
   created?: string
   updated?: string

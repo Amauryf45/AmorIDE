@@ -127,6 +127,64 @@ describe('Stop (T5)', () => {
   })
 })
 
+describe('the message I scrolled past', () => {
+  it('stays pinned at the top, and takes me back to it on a click', async () => {
+    await w.send('scenario: long')
+    await w.page.getByText('Line 60 of a long answer.').waitFor()
+    await w.page.getByTestId('stop').click()
+    await w.waitForState('idle')
+    const scrollTo = (where: 'top' | 'middle'): Promise<void> =>
+      w.page.getByTestId('messages').evaluate((el, at) => {
+        el.scrollTop = at === 'top' ? 0 : el.scrollHeight / 2
+        el.dispatchEvent(new Event('scroll'))
+      }, where)
+
+    // Still on screen: nothing is pinned.
+    await scrollTo('top')
+    expect(await w.page.getByTestId('pinned-prompt').count()).toBe(0)
+
+    // Scrolled out at the top: it is pinned.
+    await scrollTo('middle')
+    const pinned = w.page.getByTestId('pinned-prompt')
+    await pinned.waitFor()
+    expect(await pinned.innerText()).toContain('scenario: long')
+
+    // A click scrolls back to it, and the pin goes.
+    await pinned.click()
+    await pinned.waitFor({ state: 'detached' })
+    expect(await w.page.getByTestId('messages').evaluate((el) => el.scrollTop)).toBeLessThan(200)
+  })
+})
+
+describe('a code block', () => {
+  it('has a Copy button at the top of what shows of it, which copies the whole block', async () => {
+    await w.send('scenario: code')
+    await w.page.getByText('That is all.').waitFor()
+    await w.waitForState('idle')
+    const copy = w.page.getByTestId('copy-code')
+    // Scrolled into the middle of the block: the button stays at the top of the view.
+    const gap = await w.page.getByTestId('messages').evaluate((el) => {
+      const block = el.querySelector('.code-block')!
+      el.scrollTop += block.getBoundingClientRect().top - el.getBoundingClientRect().top + 600
+      el.dispatchEvent(new Event('scroll'))
+      const button = el.querySelector('[data-testid="copy-code"]')!
+      return button.getBoundingClientRect().top - el.getBoundingClientRect().top
+    })
+    expect(gap).toBeGreaterThanOrEqual(0)
+    // Below the pinned message, never under it.
+    const pin = await w.page.getByTestId('pinned-prompt').boundingBox()
+    const button = (await copy.boundingBox())!
+    if (pin) expect(button.y).toBeGreaterThanOrEqual(pin.y + pin.height)
+    expect(gap).toBeLessThan(120)
+
+    await copy.click()
+    await expect.poll(() => copy.innerText()).toBe('Copied')
+    const copied = await w.app.evaluate(({ clipboard }) => clipboard.readText())
+    expect(copied.split('\n')).toHaveLength(120)
+    expect(copied.startsWith('print("line 1")')).toBe(true)
+  })
+})
+
 describe('subagents and background commands (P6)', () => {
   const cards = (): ReturnType<AppWindow['page']['locator']> => w.page.getByTestId('task-card')
 

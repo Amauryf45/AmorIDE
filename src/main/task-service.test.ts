@@ -205,6 +205,8 @@ describe('the text of a task file', () => {
     expect(await service.readFile(folder, join('subtasks', 't1.1-tokens.md'))).toBe(
       '\n# Colour tokens\n'
     )
+    // The spec beside the plan can be read too.
+    expect(await service.readFile(folder, 'spec.md')).toContain('# Spec: the night theme')
   })
 
   it('is given whole when the file has no frontmatter', async () => {

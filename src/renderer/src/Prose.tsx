@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 
@@ -7,6 +8,27 @@ function textOf(node: unknown): string {
   if (!n) return ''
   if (n.type === 'text') return n.value ?? ''
   return (n.children ?? []).map(textOf).join('')
+}
+
+/** Copies a code block's text, and says so for a moment. */
+function CopyButton({ code }: { code: string }): React.JSX.Element {
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), 1500)
+    return () => clearTimeout(timer)
+  }, [copied])
+  return (
+    <button
+      type="button"
+      onClick={() => void navigator.clipboard.writeText(code).then(() => setCopied(true))}
+      title="Copies the whole block"
+      data-testid="copy-code"
+      className="rounded-md border border-hair bg-card px-2 py-0.5 font-sans text-[11.5px] text-quiet shadow-card hover:border-mark hover:text-ink"
+    >
+      {copied ? 'Copied' : 'Copy'}
+    </button>
+  )
 }
 
 /** A web address, or a link inside the page: left to the browser and the main process. */
@@ -79,12 +101,16 @@ export function Prose({
               ? String(classes.find((c) => String(c).startsWith('language-')) ?? '').slice(9) ||
                 undefined
               : undefined
-            const action = codeBlockAction?.(textOf(code).replace(/\n$/, ''), language)
-            if (!action) return <pre>{children}</pre>
+            const source = textOf(code).replace(/\n$/, '')
+            const action = codeBlockAction?.(source, language)
             return (
               <div className="code-block relative">
+                {/* Takes no room, and sticks to the top of what shows of the block while it scrolls. */}
+                <div className="sticky top-[var(--sticky-top,0px)] z-[1] -mb-8 flex h-8 items-start justify-end gap-1.5 pr-2 pt-2 [pointer-events:none] [&>*]:[pointer-events:auto]">
+                  {action}
+                  <CopyButton code={source} />
+                </div>
                 <pre>{children}</pre>
-                <div className="absolute right-2 top-2">{action}</div>
               </div>
             )
           },

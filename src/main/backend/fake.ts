@@ -296,6 +296,12 @@ const SCENARIOS: Record<string, Scenario> = {
     await s.say('Run this in the folder:\n\n```bash\necho "hello <NAME>"\n```')
   },
 
+  /** A code block taller than the window, to copy while it scrolls. */
+  code: async (s) => {
+    const lines = Array.from({ length: 120 }, (_, i) => `print("line ${i + 1}")`).join('\n')
+    await s.say(`Here is the script:\n\n\`\`\`python\n${lines}\n\`\`\`\n\nThat is all.`)
+  },
+
   /** Claude's todo list, kept item by item as Claude Code does in an SDK session. */
   todos: async (s) => {
     for (const subject of ['Read the notes', 'Write the summary', 'Check the links']) {

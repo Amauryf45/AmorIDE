@@ -122,6 +122,8 @@ export async function readTask(folder: string): Promise<BoardTask> {
   const base = {
     folder,
     entryFile,
+    // A planned task keeps its spec beside the plan: it can be shown too.
+    specFile: entryFile !== 'spec.md' && names.includes('spec.md') ? 'spec.md' : undefined,
     subtasks,
     progress: progressOf(subtasks)
   }

@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { earlierHistory, wakeThread } from './actions'
 import { runningTasks, toolSummary, type Item, type SessionFacts } from './model'
@@ -69,9 +69,18 @@ function SessionRow({ facts }: { facts: SessionFacts }): React.JSX.Element {
   )
 }
 
-function UserTurn({ item }: { item: Extract<Item, { kind: 'user' }> }): React.JSX.Element {
+function UserTurn({
+  item,
+  index
+}: {
+  item: Extract<Item, { kind: 'user' }>
+  index: number
+}): React.JSX.Element {
   return (
-    <div className="turn-user max-w-[62ch] self-end whitespace-pre-wrap rounded-[10px] bg-track px-3.5 py-2.5 text-[15px] leading-[1.55] [overflow-wrap:anywhere]">
+    <div
+      data-user-turn={index}
+      className="turn-user max-w-[62ch] self-end whitespace-pre-wrap rounded-[10px] bg-track px-3.5 py-2.5 text-[15px] leading-[1.55] [overflow-wrap:anywhere]"
+    >
       {item.note && (
         <div
           className="turn-note mb-2 border-b border-hair pb-2 text-[13px] text-quiet"
@@ -118,7 +127,7 @@ const Items = memo(function Items({
       {items.map((item, index) => {
         switch (item.kind) {
           case 'user':
-            return <UserTurn key={index} item={item} />
+            return <UserTurn key={index} item={item} index={index} />
           case 'assistant':
             return (
               <Prose
@@ -291,6 +300,29 @@ export function Conversation({ id }: { id: string }): React.JSX.Element {
     el.scrollTop += el.scrollHeight - before
   }, [t.earlier])
 
+  // The message of mine the reader is under, once it scrolled out at the top.
+  const [pinned, setPinned] = useState<number>()
+  const findPinned = (): void => {
+    const el = ref.current
+    if (!el) return
+    const top = el.getBoundingClientRect().top
+    let found: number | undefined
+    for (const turn of el.querySelectorAll<HTMLElement>('[data-user-turn]')) {
+      if (turn.getBoundingClientRect().top >= top) break
+      found = turn.getBoundingClientRect().bottom <= top ? Number(turn.dataset.userTurn) : undefined
+    }
+    setPinned(found)
+  }
+  // Messages put above the others change the numbers: look again.
+  useEffect(findPinned, [t.items])
+  const pinnedItem = pinned === undefined ? undefined : t.items[pinned]
+  const pinnedText = pinnedItem?.kind === 'user' ? pinnedItem.text : undefined
+  const pinRef = useRef<HTMLButtonElement>(null)
+  // What sticks in the messages (a code block's buttons) sticks below the pinned message.
+  useLayoutEffect(() => {
+    ref.current?.style.setProperty('--sticky-top', `${pinRef.current?.offsetHeight ?? 0}px`)
+  }, [pinnedText])
+
   const showEarlier = async (): Promise<void> => {
     const history = await earlierHistory(id, t.earlier)
     if (!history) return
@@ -299,44 +331,68 @@ export function Conversation({ id }: { id: string }): React.JSX.Element {
   }
 
   return (
-    <div
-      ref={ref}
-      onScroll={() => {
-        const el = ref.current
-        if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
-      }}
-      data-testid="messages"
-      className="min-h-0 flex-1 overflow-y-auto px-7 pb-2 pt-5"
-    >
-      <div ref={columnRef} className="column mx-auto flex max-w-[780px] flex-col gap-3.5">
-        {!t.loaded && <Asleep id={id} />}
-        {t.loaded && t.earlier > 0 && (
-          <button
-            type="button"
-            onClick={() => void showEarlier()}
-            data-testid="show-earlier"
-            className={`${buttonClass('secondary', 'sm')} self-start`}
-          >
-            Show earlier messages ({t.earlier} more)
-          </button>
-        )}
-        {t.loaded && t.items.length === 0 && !t.streaming && (
-          <p className="m-0 text-quiet">Write the first message below.</p>
-        )}
-        <Items items={t.items} cwd={t.cwd} threadId={id} />
-        <Streaming id={id} />
-        {t.state === 'running' && !t.streaming && t.approvals === 0 && (
-          <p className="working m-0 flex items-center gap-2 text-[14px] text-quiet">
-            <span aria-hidden="true" className="anim-pulse size-2 rounded-full bg-ink" />
-            Claude is working
-          </p>
-        )}
-        {t.state === 'background' && (
-          <p className="working m-0 flex items-center gap-2 text-[14px] text-quiet">
-            <span aria-hidden="true" className="anim-pulse size-2 rounded-full bg-ink" />
-            Waiting for {t.alongside} to finish alongside. The thread continues by itself.
-          </p>
-        )}
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      {pinnedText !== undefined && (
+        <button
+          ref={pinRef}
+          type="button"
+          onClick={() =>
+            ref.current
+              ?.querySelector(`[data-user-turn="${pinned}"]`)
+              ?.scrollIntoView({ block: 'start' })
+          }
+          title="Scrolls back to this message"
+          data-testid="pinned-prompt"
+          className="absolute inset-x-0 top-0 z-[2] border-b border-hair bg-card/95 px-7 py-2 text-left shadow-card backdrop-blur-sm hover:bg-track"
+        >
+          <span className="mx-auto block max-w-[780px]">
+            <span className="block text-[11.5px] font-semibold text-quiet">You wrote</span>
+            <span className="line-clamp-2 whitespace-pre-wrap text-[13.5px] leading-[1.45] text-ink [overflow-wrap:anywhere]">
+              {pinnedText}
+            </span>
+          </span>
+        </button>
+      )}
+      <div
+        ref={ref}
+        onScroll={() => {
+          const el = ref.current
+          if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+          findPinned()
+        }}
+        data-testid="messages"
+        className="min-h-0 flex-1 overflow-y-auto px-7 pb-2 pt-5"
+      >
+        <div ref={columnRef} className="column mx-auto flex max-w-[780px] flex-col gap-3.5">
+          {!t.loaded && <Asleep id={id} />}
+          {t.loaded && t.earlier > 0 && (
+            <button
+              type="button"
+              onClick={() => void showEarlier()}
+              data-testid="show-earlier"
+              className={`${buttonClass('secondary', 'sm')} self-start`}
+            >
+              Show earlier messages ({t.earlier} more)
+            </button>
+          )}
+          {t.loaded && t.items.length === 0 && !t.streaming && (
+            <p className="m-0 text-quiet">Write the first message below.</p>
+          )}
+          <Items items={t.items} cwd={t.cwd} threadId={id} />
+          <Streaming id={id} />
+          {t.state === 'running' && !t.streaming && t.approvals === 0 && (
+            <p className="working m-0 flex items-center gap-2 text-[14px] text-quiet">
+              <span aria-hidden="true" className="anim-pulse size-2 rounded-full bg-ink" />
+              Claude is working
+            </p>
+          )}
+          {t.state === 'background' && (
+            <p className="working m-0 flex items-center gap-2 text-[14px] text-quiet">
+              <span aria-hidden="true" className="anim-pulse size-2 rounded-full bg-ink" />
+              Waiting for {t.alongside} to finish alongside. The thread continues by itself.
+            </p>
+          )}
+        </div>
       </div>
     </div>
   )

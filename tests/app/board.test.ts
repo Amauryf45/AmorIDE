@@ -173,6 +173,14 @@ describe('the task dashboard', () => {
         .evaluateAll((all) => all.map((a) => a.getAttribute('href')))
     ).toEqual(['https://example.com/demo/pull/7', 'https://example.com/demo/pull/9'])
 
+    // The spec beside the plan shows in its place, and the plan comes back.
+    await detail().getByTestId('show-spec').click()
+    const spec = w.page.getByTestId('task-spec')
+    await spec.locator('h1').waitFor()
+    expect(await spec.locator('h1').innerText()).toBe('Spec: the night theme')
+    await detail().getByTestId('show-plan-page').click()
+    await plan.locator('h1').waitFor()
+
     // Picking a step shows its file instead of the plan, and closes the steps.
     await w.page.getByTestId('steps-toggle').click()
     await w.page.getByTestId('subtask').nth(1).click()
