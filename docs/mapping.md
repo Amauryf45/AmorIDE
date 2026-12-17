@@ -24,7 +24,7 @@ A JSON object. The type is `TaskMapping` in `src/shared/types.ts`; what a mappin
 
 Without an id or a title, the name is used. Without a status, a folder task follows its steps.
 
-Patterns run one line at a time, on the first 500 characters of each line. A pattern longer than 200 characters, or one that repeats a group that repeats itself, like `(a+)+`, is refused: such a pattern can freeze the app.
+Patterns run one line at a time, on the first 500 characters of each line, with V8's linear-time engine: whatever a pattern holds, it cannot freeze the app. That engine has no back-references (`\1`) or lookarounds (`(?=…)`), so a pattern using them is refused, as is one longer than 200 characters.
 
 ## Example: Keepkin
 

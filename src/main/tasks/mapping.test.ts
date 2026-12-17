@@ -157,15 +157,47 @@ describe('checking a mapping', () => {
     ])
   })
 
-  it('refuses a pattern that could freeze the app', () => {
-    const risky = (pattern: string): string[] =>
+  it('refuses what the linear engine cannot run, and a pattern too long', () => {
+    const problems = (pattern: string): string[] =>
       checkMapping({ ...PHASES, statuses: [{ match: pattern, status: 'done' }] }).errors
-    expect(risky('^(a+)+$')).toEqual([
-      '"statuses[0].match" repeats a group that repeats itself, like (a+)+: it can freeze the app.'
+    expect(problems('^(\\w+) \\1$')).toEqual([
+      '"statuses[0].match" uses a back-reference or a lookaround, which the app does not run.'
     ])
-    expect(risky('(\\w*\\s?)*x')).toHaveLength(1)
-    expect(risky('x'.repeat(201))).toEqual(['"statuses[0].match" is longer than 200 characters.'])
-    expect(risky('^(done|closed)$')).toEqual([])
+    expect(problems('x'.repeat(201))).toEqual([
+      '"statuses[0].match" is longer than 200 characters.'
+    ])
+    expect(problems('^(a+)+$')).toEqual([])
+  })
+})
+
+describe("running a mapping's patterns", () => {
+  it('ends at once on a pattern that would backtrack without end', async () => {
+    const root = folder({ 'notes/a.md': `> Status: ${'a'.repeat(400)}!\n` })
+    const mapping: TaskMapping = {
+      version: 1,
+      root: 'notes',
+      unit: 'file',
+      match: '*.md',
+      fields: { status: { from: 'line', pattern: '^> Status: ((?:a+)+.)$' } },
+      statuses: [{ match: '^(a|aa)+$', status: 'done' }]
+    }
+    const started = performance.now()
+    const tasks = await readMapped(root, mapping)
+    expect(performance.now() - started).toBeLessThan(500)
+    expect(tasks[0].status).toBe('unknown')
+  })
+
+  it('ignores case in status rules, escapes kept', async () => {
+    const root = folder({ 'notes/a.md': '> Status: Done Now\n' })
+    const mapping: TaskMapping = {
+      version: 1,
+      root: 'notes',
+      unit: 'file',
+      match: '*.md',
+      fields: { status: { from: 'line', pattern: '^> Status: (.+)$' } },
+      statuses: [{ match: '^DONE\\sNOW$', status: 'done' }]
+    }
+    expect((await readMapped(root, mapping))[0].status).toBe('done')
   })
 })
 

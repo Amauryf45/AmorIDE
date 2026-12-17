@@ -31,7 +31,7 @@ The mapping is a JSON object:
 - "subtasks" (folder only, optional): a glob relative to the task folder choosing its step files, for example "subtasks/*.md" or "**/T*.md".
 - "fields": where a task's fields are read, each optional:
   - {"from": "frontmatter", "key": "status"}: a key of the YAML frontmatter.
-  - {"from": "line", "pattern": "^>\\\\s*Status:\\\\s*(\\\\S+)"}: the first line matching a regular expression (JavaScript syntax, multiline); its first group in parentheses is the value.
+  - {"from": "line", "pattern": "^>\\\\s*Status:\\\\s*(\\\\S+)"}: the first line matching a regular expression (JavaScript syntax, tried on each line; no back-references or lookarounds, at most 200 characters); its first group in parentheses is the value.
   - {"from": "heading"}: the first "# Heading".
   - {"from": "name", "pattern": "^(T\\\\d+)"}: the file or folder name without .md; with a pattern, its first group.
   Without an id, the name is used; without a title, the name too; without a status, a folder task follows its steps.

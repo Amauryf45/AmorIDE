@@ -4,6 +4,7 @@
 // before a workspace is made with it (`previewMapping`). Read-only.
 
 import { readdir } from 'node:fs/promises'
+import { setFlagsFromString } from 'node:v8'
 import { basename, isAbsolute, join, normalize, relative, sep } from 'node:path'
 import type {
   BoardStatus,
@@ -73,28 +74,46 @@ function fieldProblems(name: string, field: unknown): string[] {
   }
 }
 
+// A mapping's patterns come from Claude or from me, and run in the main process:
+// one that backtracks without end would freeze the app. V8's linear-time engine
+// (the "l" flag) runs any pattern it accepts in time bounded by the line, and
+// refuses at once the few it cannot (back-references, lookarounds).
+setFlagsFromString('--enable-experimental-regexp-engine')
+
 /** The longest pattern a mapping may hold, and the longest line one is run on. */
 const MAX_PATTERN = 200
 const MAX_LINE = 500
 
 /**
- * A repeated group that itself repeats, like (a+)+ or (\w*)*: such a pattern can
- * take minutes on one line and would freeze the app, whose main process runs it.
+ * A mapping's pattern, for the linear engine. That engine has no "i" flag: to
+ * ignore case, the text is lowercased and so are the pattern's letters, escapes
+ * like \S left as they are.
  */
-const NESTED_REPEAT = /\((?:[^()\\]|\\.)*[*+}](?:[^()\\]|\\.)*\)[*+{]/
+function safeRegExp(pattern: string, ignoreCase = false): RegExp {
+  const source = ignoreCase
+    ? pattern.replace(/\\.|[A-Z]/g, (part) => (part.length === 1 ? part.toLowerCase() : part))
+    : pattern
+  // eslint-disable-next-line no-invalid-regexp -- "l" is V8's linear engine, enabled above
+  return new RegExp(source, 'l')
+}
 
-function regexProblems(name: string, pattern: string, needsGroup: boolean): string[] {
+function regexProblems(
+  name: string,
+  pattern: string,
+  needsGroup: boolean,
+  ignoreCase = false
+): string[] {
   if (pattern.length > MAX_PATTERN) return [`${name} is longer than ${MAX_PATTERN} characters.`]
-  if (NESTED_REPEAT.test(pattern))
-    return [`${name} repeats a group that repeats itself, like (a+)+: it can freeze the app.`]
   try {
-    const regex = new RegExp(pattern)
+    const regex = safeRegExp(pattern, ignoreCase)
     // A group is the value; a pattern without one cannot give it.
     if (needsGroup && new RegExp(`${regex.source}|`).exec('')!.length < 2)
       return [`${name} has no group in parentheses: the group is the value.`]
     return []
-  } catch {
-    return [`${name} is not a valid regular expression.`]
+  } catch (error) {
+    return /linear time/.test(String(error))
+      ? [`${name} uses a back-reference or a lookaround, which the app does not run.`]
+      : [`${name} is not a valid regular expression.`]
   }
 }
 
@@ -153,7 +172,7 @@ export function checkMapping(value: unknown): { mapping?: TaskMapping; errors: s
     given.statuses.forEach((rule: unknown, index) => {
       const { match, status } = (rule ?? {}) as Record<string, unknown>
       if (typeof match !== 'string' || !match) errors.push(`"statuses[${index}].match" is missing.`)
-      else errors.push(...regexProblems(`"statuses[${index}].match"`, match, false))
+      else errors.push(...regexProblems(`"statuses[${index}].match"`, match, false, true))
       if (!STATUSES.includes(status as BoardStatus))
         errors.push(`"statuses[${index}].status" must be one of ${STATUSES.join(', ')}.`)
     })
@@ -222,7 +241,7 @@ function readFields(
       }
       case 'line': {
         // Line by line, each cut to MAX_LINE: a pattern's time stays bounded.
-        const pattern = new RegExp(field.pattern)
+        const pattern = safeRegExp(field.pattern)
         for (const line of body.split('\n')) {
           const found = pattern.exec(line.slice(0, MAX_LINE))
           if (found) return found[1]?.trim()
@@ -233,7 +252,7 @@ function readFields(
         return firstHeading(body)
       case 'name': {
         if (!field.pattern) return name
-        return new RegExp(field.pattern).exec(name.slice(0, MAX_LINE))?.[1]
+        return safeRegExp(field.pattern).exec(name.slice(0, MAX_LINE))?.[1]
       }
     }
   }
@@ -246,8 +265,8 @@ function readFields(
 /** A written status as a board status, by the mapping's rules; a board status as itself. */
 function statusOf(text: string | undefined, mapping: TaskMapping): BoardStatus | undefined {
   if (text === undefined) return undefined
-  const cut = text.slice(0, MAX_LINE)
-  const rule = mapping.statuses.find((candidate) => new RegExp(candidate.match, 'i').test(cut))
+  const cut = text.slice(0, MAX_LINE).toLowerCase()
+  const rule = mapping.statuses.find((candidate) => safeRegExp(candidate.match, true).test(cut))
   if (rule) return rule.status
   const plain = text.toLowerCase().replace(/[\s_]+/g, '-')
   return STATUSES.includes(plain as BoardStatus) ? (plain as BoardStatus) : 'unknown'
