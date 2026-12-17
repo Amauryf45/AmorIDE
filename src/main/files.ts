@@ -3,7 +3,8 @@
 // what is inside one of the allowed folders (its roots), checked on the real
 // path so a link cannot lead outside.
 
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess, type ChildProcessByStdio } from 'node:child_process'
+import type { Readable, Writable } from 'node:stream'
 import { watch, type FSWatcher } from 'node:fs'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -59,20 +60,27 @@ const SAFE_GIT = [
   'protocol.allow=never'
 ]
 
+/**
+ * Starts git in a folder. Every git the app runs goes through here: a repo's
+ * own git settings never start a program, since a cloned repo is not trusted.
+ */
+function spawnGit(cwd: string, args: string[], stdin: 'pipe' | 'ignore'): ChildProcess {
+  return spawn('git', [...SAFE_GIT, ...args], {
+    cwd,
+    stdio: [stdin, 'pipe', 'ignore'],
+    env: {
+      ...process.env,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_OPTIONAL_LOCKS: '0',
+      GIT_TERMINAL_PROMPT: '0'
+    }
+  })
+}
+
 /** Runs git in a folder. A missing git, or a folder that is no repository, is a code other than 0. */
 function git(cwd: string, args: string[], input?: string): Promise<GitResult> {
   return new Promise((done) => {
-    // A repo's own git settings never start a program here: a cloned repo is not trusted.
-    const child = spawn('git', [...SAFE_GIT, ...args], {
-      cwd,
-      stdio: ['pipe', 'pipe', 'ignore'],
-      env: {
-        ...process.env,
-        GIT_CONFIG_NOSYSTEM: '1',
-        GIT_OPTIONAL_LOCKS: '0',
-        GIT_TERMINAL_PROMPT: '0'
-      }
-    })
+    const child = spawnGit(cwd, args, 'pipe') as ChildProcessByStdio<Writable, Readable, null>
     const chunks: Buffer[] = []
     child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk))
     child.on('error', () => done({ code: -1, stdout: '' }))
@@ -229,7 +237,7 @@ export class FileService {
     args: string[]
   ): Promise<{ code: number | null; hits: SearchHit[]; more: boolean; stopped: boolean }> {
     return new Promise((done) => {
-      const child = spawn('git', args, { cwd, stdio: ['ignore', 'pipe', 'ignore'] })
+      const child = spawnGit(cwd, args, 'ignore') as ChildProcessByStdio<null, Readable, null>
       const hits: SearchHit[] = []
       let rest = ''
       let more = false

@@ -156,6 +156,17 @@ describe('checking a mapping', () => {
       'Unknown keys: extra.'
     ])
   })
+
+  it('refuses a pattern that could freeze the app', () => {
+    const risky = (pattern: string): string[] =>
+      checkMapping({ ...PHASES, statuses: [{ match: pattern, status: 'done' }] }).errors
+    expect(risky('^(a+)+$')).toEqual([
+      '"statuses[0].match" repeats a group that repeats itself, like (a+)+: it can freeze the app.'
+    ])
+    expect(risky('(\\w*\\s?)*x')).toHaveLength(1)
+    expect(risky('x'.repeat(201))).toEqual(['"statuses[0].match" is longer than 200 characters.'])
+    expect(risky('^(done|closed)$')).toEqual([])
+  })
 })
 
 describe('previewing a mapping', () => {

@@ -73,7 +73,20 @@ function fieldProblems(name: string, field: unknown): string[] {
   }
 }
 
+/** The longest pattern a mapping may hold, and the longest line one is run on. */
+const MAX_PATTERN = 200
+const MAX_LINE = 500
+
+/**
+ * A repeated group that itself repeats, like (a+)+ or (\w*)*: such a pattern can
+ * take minutes on one line and would freeze the app, whose main process runs it.
+ */
+const NESTED_REPEAT = /\((?:[^()\\]|\\.)*[*+}](?:[^()\\]|\\.)*\)[*+{]/
+
 function regexProblems(name: string, pattern: string, needsGroup: boolean): string[] {
+  if (pattern.length > MAX_PATTERN) return [`${name} is longer than ${MAX_PATTERN} characters.`]
+  if (NESTED_REPEAT.test(pattern))
+    return [`${name} repeats a group that repeats itself, like (a+)+: it can freeze the app.`]
   try {
     const regex = new RegExp(pattern)
     // A group is the value; a pattern without one cannot give it.
@@ -208,14 +221,19 @@ function readFields(
         return value === undefined || value === null ? undefined : String(value).trim()
       }
       case 'line': {
-        const pattern = new RegExp(field.pattern, 'm')
-        return pattern.exec(body)?.[1]?.trim()
+        // Line by line, each cut to MAX_LINE: a pattern's time stays bounded.
+        const pattern = new RegExp(field.pattern)
+        for (const line of body.split('\n')) {
+          const found = pattern.exec(line.slice(0, MAX_LINE))
+          if (found) return found[1]?.trim()
+        }
+        return undefined
       }
       case 'heading':
         return firstHeading(body)
       case 'name': {
         if (!field.pattern) return name
-        return new RegExp(field.pattern).exec(name)?.[1]
+        return new RegExp(field.pattern).exec(name.slice(0, MAX_LINE))?.[1]
       }
     }
   }
@@ -228,7 +246,8 @@ function readFields(
 /** A written status as a board status, by the mapping's rules; a board status as itself. */
 function statusOf(text: string | undefined, mapping: TaskMapping): BoardStatus | undefined {
   if (text === undefined) return undefined
-  const rule = mapping.statuses.find((candidate) => new RegExp(candidate.match, 'i').test(text))
+  const cut = text.slice(0, MAX_LINE)
+  const rule = mapping.statuses.find((candidate) => new RegExp(candidate.match, 'i').test(cut))
   if (rule) return rule.status
   const plain = text.toLowerCase().replace(/[\s_]+/g, '-')
   return STATUSES.includes(plain as BoardStatus) ? (plain as BoardStatus) : 'unknown'

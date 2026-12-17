@@ -24,6 +24,8 @@ A JSON object. The type is `TaskMapping` in `src/shared/types.ts`; what a mappin
 
 Without an id or a title, the name is used. Without a status, a folder task follows its steps.
 
+Patterns run one line at a time, on the first 500 characters of each line. A pattern longer than 200 characters, or one that repeats a group that repeats itself, like `(a+)+`, is refused: such a pattern can freeze the app.
+
 ## Example: Keepkin
 
 Written by a mapping thread on 2026-12-16. It finds 96 tasks:
