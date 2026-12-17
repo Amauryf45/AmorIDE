@@ -63,7 +63,7 @@ Format: WHEN something happens, the IDE SHALL do something. Values in [brackets]
 
 Workspaces (J8)
 
-- W1. WHEN I switch workspace, the IDE SHALL show only that workspace's threads, tasks, open files and terminals, in under [300 ms].
+- W1. WHEN I switch workspace, the IDE SHALL show only that workspace's threads, tasks, open files and terminals, in under 300 ms (measured 15 ms on 2026-12-16, see [timings.md](timings.md)).
 - W2. WHEN I reopen the IDE, it SHALL restore each workspace's open files, terminal folders and thread list.
 - W3. WHEN a thread in another workspace needs my approval, the workspace switcher SHALL show a badge.
 
@@ -76,10 +76,10 @@ Threads (J1)
   - idle: nothing runs. There is no separate "done": a thread whose turn ended is idle.
   - interrupted: the app was closed while the thread was busy (see T6).
   - error: the backend failed. Later events do not hide it.
-- T2. WHEN a thread starts waiting for approval, its state SHALL change in under [1 s] and an approval card SHALL show the tool and its input.
+- T2. WHEN a thread starts waiting for approval, its state SHALL change in under 1 s (measured 44 ms on 2026-12-16) and an approval card SHALL show the tool and its input.
 - T3. WHEN I open a thread started in VS Code, the IDE SHALL resume it with its full history.
 - T4. WHEN I create a thread, the IDE SHALL ask me to link a task or choose "no task". The link SHALL stay editable later, and SHALL be offerable again when a matching task is created or updated.
-- T5. WHEN I click Stop, the thread SHALL interrupt in under [2 s].
+- T5. WHEN I click Stop, the thread SHALL interrupt in under 2 s (measured 29 ms in the window and 55 to 82 ms with real Claude).
 - T6. WHEN the app restarts, the thread list SHALL come back, and threads that were working, waiting for me or in background work SHALL show as "interrupted" with a Resume button. Resume reopens the thread with its history and does not send anything.
 
 Tasks (J2)
@@ -87,12 +87,12 @@ Tasks (J2)
 - K1. The IDE SHALL list the workspace's open tasks with status, subtask progress (done out of total) and linked threads.
 - K2. WHEN I expand a task, the IDE SHALL show its subtasks and its plan, rendered.
 - K3. WHEN I click a linked thread, the IDE SHALL focus it.
-- K4. WHEN a task file changes on disk, the board SHALL update in under [2 s] without a reload.
+- K4. WHEN a task file changes on disk, the board SHALL update in under 2 s without a reload (measured 222 ms on 2026-12-16).
 
 Files, terminals, Markdown (J3, J4, J5)
 
 - F1. WHEN Claude mentions a file path that exists, it SHALL be clickable and open in the viewer. A second action SHALL reveal it in Finder.
-- F2. Search across the workspace SHALL return in under [1 s], respect .gitignore, and work inside the open file too.
+- F2. Search across the workspace SHALL return in under [1 s], respect .gitignore, and work inside the open file too. Measured 2026-12-16: 0.3 s in the window, 0.2 to 0.5 s on the second brain and rate-repository, but about 10 s for a rare word in auto-glm, where reading the files is the limit. A new wording is proposed in [timings.md](timings.md), to confirm.
 - R1. WHEN I open a .md file, it SHALL render by default, with a toggle to raw.
 - C1. WHEN I click "send to terminal" on a code block, the command SHALL be typed into the chosen terminal, with the correct cd if needed, and SHALL NOT run until I press Enter.
 - C2. WHEN a command contains placeholders, the IDE SHALL show one input field per placeholder first. Values SHALL never be saved or logged.

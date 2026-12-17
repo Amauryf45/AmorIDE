@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process'
 import { watch, type FSWatcher } from 'node:fs'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { globToRegExp } from './glob'
 import {
   PLAIN_SEARCH,
   type FileContent,
@@ -188,7 +189,9 @@ export class FileService {
     const pattern = linePattern(wanted, options)
     const include = globsOf(options.include)
     const exclude = globsOf(options.exclude)
-    const result = await git(real, [
+    // A newer search of the same folder makes this one useless: it stops.
+    this.searches.get(real)?.()
+    const result = await this.grep(real, [
       'grep',
       '--no-textconv',
       '--untracked',
@@ -205,11 +208,56 @@ export class FileService {
       '--',
       ...pathspecs(include, exclude)
     ])
-    if (result.code === 0 || result.code === 1) return parseGrep(result.stdout)
+    if (result.stopped) return { hits: result.hits, more: result.more }
+    if (result.code === 0 || result.code === 1) return { hits: result.hits, more: result.more }
     // In a repository, git refused the pattern; elsewhere, walk the folder instead.
     if ((await git(real, ['rev-parse', '--is-inside-work-tree'])).code === 0)
       throw new Error('This pattern cannot be searched.')
     return this.walkSearch(real, pattern, include, exclude)
+  }
+
+  /** The search running in each folder, by a function that stops it. */
+  private searches = new Map<string, () => void>()
+
+  /**
+   * git grep, read as it prints: it is stopped once MAX_HITS lines are found,
+   * so a common word answers as fast as a rare one, and stopped by a newer
+   * search of the same folder.
+   */
+  private grep(
+    cwd: string,
+    args: string[]
+  ): Promise<{ code: number | null; hits: SearchHit[]; more: boolean; stopped: boolean }> {
+    return new Promise((done) => {
+      const child = spawn('git', args, { cwd, stdio: ['ignore', 'pipe', 'ignore'] })
+      const hits: SearchHit[] = []
+      let rest = ''
+      let more = false
+      let stopped = false
+      const stop = (): void => {
+        stopped = true
+        child.kill()
+      }
+      this.searches.set(cwd, stop)
+      child.stdout.setEncoding('utf8')
+      child.stdout.on('data', (chunk: string) => {
+        if (stopped) return
+        const records = (rest + chunk).split('\n')
+        rest = records.pop() ?? ''
+        const read = parseGrep(records.join('\n'))
+        hits.push(...read.hits.slice(0, MAX_HITS - hits.length))
+        if (hits.length >= MAX_HITS) {
+          more = true
+          stop()
+        }
+      })
+      child.on('error', () => done({ code: -1, hits, more, stopped }))
+      child.on('close', (code) => {
+        if (this.searches.get(cwd) === stop) this.searches.delete(cwd)
+        if (!stopped && rest) hits.push(...parseGrep(rest).hits.slice(0, MAX_HITS - hits.length))
+        done({ code, hits, more, stopped })
+      })
+    })
   }
 
   private async walkSearch(
@@ -312,23 +360,8 @@ export function pathspecs(include: string[], exclude: string[]): string[] {
 
 /** A glob as a test on a path relative to the folder, for the walk outside git. */
 function globPattern(glob: string): RegExp {
-  const [bare, inside] = anyDepth(glob.replace(/^!/, ''))
-  const source = (one: string): string =>
-    one
-      .split(/(\*\*\/|\*\*|\*|\?)/)
-      .map((part) =>
-        part === '**/'
-          ? '(?:.*/)?'
-          : part === '**'
-            ? '.*'
-            : part === '*'
-              ? '[^/]*'
-              : part === '?'
-                ? '[^/]'
-                : part.replace(/[.+^${}()|[\]\\]/g, '\\$&')
-      )
-      .join('')
-  return new RegExp(`^(?:${source(bare)}|${source(inside)})$`)
+  const [bare, inside] = anyDepth(glob.replace(/^!/, '')).map((one) => globToRegExp(one).source)
+  return new RegExp(`${bare}|${inside}`)
 }
 
 /** What a line must hold, as a JavaScript pattern: for the walk outside git, and to check a regex. */

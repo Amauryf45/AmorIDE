@@ -198,6 +198,13 @@ export class TerminalService {
     terminal.pty.kill()
   }
 
+  /** The terminals of a workspace, by id. */
+  ofWorkspace(workspaceId: string): string[] {
+    return [...this.terminals.values()]
+      .filter((t) => t.workspaceId === workspaceId)
+      .map((t) => t.id)
+  }
+
   /** Closes the terminals of a thread. */
   closeOfThread(threadId: string): void {
     for (const terminal of [...this.terminals.values()])

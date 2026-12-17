@@ -17,6 +17,7 @@ import { frontOf, useApp } from './store'
 import { ThreadWindow } from './ThreadWindow'
 import { TicketLinkDialog } from './TicketLinkDialog'
 import { TopBar } from './TopBar'
+import { WorkspaceDialog } from './WorkspaceDialog'
 
 function App(): React.JSX.Element {
   const view = useApp((s) => frontOf(s).view)
@@ -39,6 +40,7 @@ function App(): React.JSX.Element {
       <Palette />
       <PlaceholderDialog />
       <TicketLinkDialog />
+      <WorkspaceDialog />
     </div>
   )
 }

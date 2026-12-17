@@ -7,11 +7,14 @@ import {
   type ApprovalDecision,
   type ImageAttachment,
   type ImportSessionRequest,
+  type MappingChoice,
   type NewThreadRequest,
   type PermissionModeName,
   type SearchOptions,
-  type StartThreadOptions
+  type StartThreadOptions,
+  type WorkspaceLayout
 } from '../shared/types'
+import { checkMapping } from './tasks/mapping'
 
 const MODES: readonly string[] = [
   'default',
@@ -232,4 +235,59 @@ export function checkSearchOptions(value: unknown): SearchOptions {
     include: field('include'),
     exclude: field('exclude')
   }
+}
+
+/** The name of a workspace: trimmed, not empty, not too long. */
+export function checkWorkspaceName(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim()) throw new Error('The workspace needs a name.')
+  const name = value.trim().replace(/\s+/g, ' ')
+  if (name.length > 60) throw new Error('Keep the workspace name under 60 characters.')
+  return name
+}
+
+/** How a workspace reads its tasks: one of the two kinds the app knows, or a mapping that checks out. */
+export function checkMappingChoice(value: unknown): MappingChoice {
+  if (value === 'contract' || value === 'projects') return value
+  const { mapping, errors } = checkMapping(value)
+  if (!mapping) throw new Error(`The mapping cannot be used: ${errors.join(' ')}`)
+  return mapping
+}
+
+/** A layout from the window, kept to the shape the app reads back; anything else is dropped. */
+export function checkLayout(value: unknown): WorkspaceLayout {
+  if (typeof value !== 'object' || value === null) return {}
+  const given = value as Record<string, unknown>
+  const texts = (list: unknown, max: number): string[] =>
+    Array.isArray(list)
+      ? list.filter((e): e is string => typeof e === 'string' && isAbsolute(e)).slice(0, max)
+      : []
+  const layout: WorkspaceLayout = {}
+  const files = given.files as Record<string, unknown> | undefined
+  if (files && typeof files === 'object') {
+    layout.files = {
+      root: typeof files.root === 'string' && isAbsolute(files.root) ? files.root : undefined,
+      tabs: texts(files.tabs, 50),
+      active:
+        typeof files.active === 'string' && isAbsolute(files.active) ? files.active : undefined,
+      expanded: texts(files.expanded, 200)
+    }
+  }
+  const terminals = given.terminals as Record<string, unknown> | undefined
+  if (terminals && typeof terminals === 'object') {
+    layout.terminals = {
+      cwds: texts(terminals.cwds, 20),
+      active: Number.isInteger(terminals.active) ? (terminals.active as number) : 0,
+      open: terminals.open === true
+    }
+  }
+  const byThread = given.threadTerminals as Record<string, unknown> | undefined
+  if (byThread && typeof byThread === 'object') {
+    layout.threadTerminals = {}
+    for (const [threadId, entry] of Object.entries(byThread).slice(0, 200)) {
+      const one = entry as Record<string, unknown> | null
+      if (!one || typeof one !== 'object') continue
+      layout.threadTerminals[threadId] = { cwds: texts(one.cwds, 20), open: one.open === true }
+    }
+  }
+  return layout
 }

@@ -143,15 +143,17 @@ export async function search(query: string): Promise<void> {
   const run = ++searches
   setFiles({ query })
   if (!root || !query.trim()) {
-    setFiles({ results: undefined })
+    setFiles({ results: undefined, searching: false })
     return
   }
+  setFiles({ searching: true })
   try {
     const results = await window.api.searchFiles(root, query, filesOf(get()).options)
     // A newer search may have started meanwhile: only the last one shows.
-    if (run === searches) setFiles({ results })
+    if (run === searches) setFiles({ results, searching: false })
   } catch (error) {
-    if (run === searches) setFiles({ results: { hits: [], more: false, error: reasonOf(error) } })
+    if (run === searches)
+      setFiles({ results: { hits: [], more: false, error: reasonOf(error) }, searching: false })
   }
 }
 

@@ -1,7 +1,7 @@
 import { memo, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type { BoardTask } from '../../shared/types'
-import { openTask, setTasksDir, showThread } from './actions'
+import { openTask, setTasksDir, showThread, reloadBoard } from './actions'
 import { colorOf } from './colors'
 import { STATE_LABEL, type ThreadView } from './model'
 import { boardOf, colorsOf, frontOf, ticketUrlOf, useApp, useBoard } from './store'
@@ -18,7 +18,7 @@ import {
   type TaskSort
 } from './tasks-model'
 import { NewReply } from './Dock'
-import { JiraIcon, StateGlyph } from './ui'
+import { JiraIcon, StateGlyph, RetryButton } from './ui'
 import { buttonClass, stepStyle } from './styles'
 
 /** Above this many steps, a column shows proportions instead of one block per step. */
@@ -342,6 +342,16 @@ const TaskColumn = memo(function TaskColumn({ task }: { task: BoardTask }): Reac
             {TASK_STATUS_LABEL[task.status]}
             {task.problems.length > 0 && <span className="text-err"> · Not fully read</span>}
           </span>
+          {/* A status written as free text (a project's README): shown as written. */}
+          {task.statusText && task.statusText.toLowerCase() !== task.status.replace('-', ' ') && (
+            <span
+              className="line-clamp-3 text-[11.5px] leading-[1.4] text-quiet"
+              title={task.statusText}
+              data-testid="task-status-text"
+            >
+              {task.statusText}
+            </span>
+          )}
         </span>
       </button>
       {threads.map((thread) => (
@@ -489,6 +499,7 @@ export function Dashboard(): React.JSX.Element {
             className="m-0 rounded-lg border border-err bg-err-soft px-4 py-3 text-[13.5px] text-err"
           >
             {board.error}
+            <RetryButton onRetry={() => void reloadBoard()} testid="board-retry" />
           </p>
         )}
         {!board.error && board.tasks.length === 0 && (

@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { addSession, hideSessions, showSessions, unhideSessions } from './actions'
+import { addSession, hideSessions, showSessions, unhideSessions, readUnsorted } from './actions'
 import { ago } from './model'
 import { GROUP_PREVIEW, groupSessions, shortFolder } from './sessions-model'
 import { useApp } from './store'
-import { BackIcon, Kbd } from './ui'
+import { BackIcon, Kbd, RetryButton } from './ui'
 import { buttonClass } from './styles'
 
 /**
@@ -49,7 +49,12 @@ export function Sessions(): React.JSX.Element {
           </p>
         </div>
 
-        {error && <p className="m-0 text-err">The sessions could not be listed: {error}</p>}
+        {error && (
+          <p className="m-0 text-err">
+            The sessions could not be listed: {error}
+            <RetryButton onRetry={() => void readUnsorted()} />
+          </p>
+        )}
         {!error && unsorted === undefined && (
           <p className="m-0 text-quiet">Reading the sessions.</p>
         )}

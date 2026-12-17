@@ -63,9 +63,32 @@ function keep(terminal: TerminalInfo): void {
   })
 }
 
+/** Notes why a terminal could not start, for the panel or a thread to show with "Try again". */
+function failed(key: string, error: unknown): Error {
+  const reason = reasonOf(error)
+  useApp.setState((s) => ({ terminalError: { ...s.terminalError, [key]: reason } }))
+  return new Error(reason, { cause: error })
+}
+
+function started(key: string): void {
+  if (get().terminalError[key] === undefined) return
+  useApp.setState((s) => {
+    const terminalError = { ...s.terminalError }
+    delete terminalError[key]
+    return { terminalError }
+  })
+}
+
 export async function newTerminal(cwd: string | null = defaultFolder()): Promise<string> {
   const workspaceId = get().workspaceId
-  const terminal = await window.api.createTerminal(workspaceId, cwd, 100, 30)
+  let terminal: TerminalInfo
+  try {
+    terminal = await window.api.createTerminal(workspaceId, cwd, 100, 30)
+  } catch (error) {
+    useApp.setState({ terminalOpen: true })
+    throw failed('panel', error)
+  }
+  started('panel')
   keep(terminal)
   useApp.setState((s) => ({
     terminalOpen: true,
@@ -79,7 +102,8 @@ export async function toggleTerminals(open = !get().terminalOpen): Promise<void>
   useApp.setState({ terminalOpen: open })
   const workspaceId = get().workspaceId
   const own = (get().terminals[workspaceId] ?? []).filter((t) => !t.threadId)
-  if (open && own.length === 0) await newTerminal()
+  // A shell that cannot start is said in the panel, with "Try again".
+  if (open && own.length === 0) await newTerminal().catch(() => undefined)
 }
 
 /** The terminal in front of a thread: its tab in front, else its first, else a new one. */
@@ -101,13 +125,14 @@ async function threadTerminal(threadId: string): Promise<string> {
 export async function newThreadTerminal(threadId: string): Promise<string> {
   const thread = get().threads.find((t) => t.id === threadId)
   if (!thread) throw new Error('This thread is gone.')
-  const terminal = await window.api.createTerminal(
-    thread.workspaceId,
-    thread.cwd,
-    100,
-    12,
-    threadId
-  )
+  let terminal: TerminalInfo
+  try {
+    terminal = await window.api.createTerminal(thread.workspaceId, thread.cwd, 100, 12, threadId)
+  } catch (error) {
+    useApp.setState((s) => ({ threadTerminalOpen: { ...s.threadTerminalOpen, [threadId]: true } }))
+    throw failed(threadId, error)
+  }
+  started(threadId)
   keep(terminal)
   showThreadTerminal(threadId, terminal.id)
   useApp.setState((s) => ({ threadTerminalOpen: { ...s.threadTerminalOpen, [threadId]: true } }))

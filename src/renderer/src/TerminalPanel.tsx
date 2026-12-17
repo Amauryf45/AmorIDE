@@ -18,7 +18,7 @@ import {
   toggleTerminals
 } from './terminal-actions'
 import { useApp } from './store'
-import { PlusIcon } from './ui'
+import { PlusIcon, RetryButton } from './ui'
 
 const NO_TERMINALS: TerminalInfo[] = []
 /** The live screens, by terminal: kept while their tab is hidden. */
@@ -109,6 +109,7 @@ export function TerminalPanel(): React.JSX.Element | null {
   // The threads' own terminals show in their windows, not here.
   const terminals = useMemo(() => all.filter((t) => !t.threadId), [all])
   const active = useApp((s) => s.activeTerminal[s.workspaceId])
+  const error = useApp((s) => s.terminalError.panel)
 
   // Where each shell is, for its tab, every few seconds while the panel shows.
   useEffect(() => {
@@ -237,11 +238,17 @@ export function TerminalPanel(): React.JSX.Element | null {
         {terminals.map((terminal) => (
           <Screen key={terminal.id} terminal={terminal} shown={terminal.id === active} />
         ))}
-        {terminals.length === 0 && (
-          <p className="m-0 p-4 text-[13px] text-quiet">
-            No terminal in this workspace. “+” starts one.
-          </p>
-        )}
+        {terminals.length === 0 &&
+          (error ? (
+            <p className="m-0 p-4 text-[13px] text-err" data-testid="terminal-error">
+              The terminal could not start: {error}
+              <RetryButton onRetry={() => void newTerminal().catch(() => undefined)} />
+            </p>
+          ) : (
+            <p className="m-0 p-4 text-[13px] text-quiet">
+              No terminal in this workspace. “+” starts one.
+            </p>
+          ))}
       </div>
     </section>
   )

@@ -1,6 +1,7 @@
 // What the window does: each function changes the store and talks to the main
 // process. Components call these directly instead of passing callbacks down.
 
+import { restoreLayouts, saveLayouts } from './layout'
 import type {
   PermissionModeName,
   SessionHistory,
@@ -37,7 +38,7 @@ export function connect(): void {
 
   void window.api.homeDir().then((home) => useApp.setState({ home }))
   void window.api.ticketUrls().then((ticketUrls) => useApp.setState({ ticketUrls }))
-  void window.api.listWorkspaces().then((list) => {
+  const listed = window.api.listWorkspaces().then((list) => {
     useApp.setState({ workspaces: list.workspaces, workspaceId: list.activeId })
     for (const workspace of list.workspaces) {
       void window.api
@@ -55,7 +56,14 @@ export function connect(): void {
   window.api.onTaskBoard((change) =>
     useApp.setState((s) => ({ boards: { ...s.boards, [change.workspaceId]: change.board } }))
   )
-  void window.api.listThreads().then((threads) => dispatch({ type: 'listed', threads }))
+  const threadsListed = window.api
+    .listThreads()
+    .then((threads) => dispatch({ type: 'listed', threads }))
+  // Once workspaces and threads are known: each workspace's files and terminals come back (W2).
+  void Promise.all([listed, threadsListed]).then(async () => {
+    await restoreLayouts(get().workspaces)
+    saveLayouts()
+  })
   void readUnsorted()
 
   window.api.onThreadEvent(({ threadId, event }) => {

@@ -333,3 +333,54 @@ describe('ticket links', () => {
     expect(store.ticketUrls().main).toBeNull()
   })
 })
+
+describe('workspaces (M3)', () => {
+  const mapping = {
+    version: 1 as const,
+    root: 'docs/tasks',
+    unit: 'file' as const,
+    match: '*.md',
+    fields: {},
+    statuses: []
+  }
+
+  it('can be added after the others, with an id from the name, and a mapping', () => {
+    const store = memoryStore()
+    const id = store.addWorkspace('Side app', '/code/side', mapping)
+    expect(id).toBe('side-app')
+    expect(store.addWorkspace('Side app', '/code/other', 'contract')).toBe('side-app-2')
+    expect(store.workspaces().map((w) => [w.id, w.mapping])).toEqual([
+      ['main', 'contract'],
+      ['personal', 'projects'],
+      ['side-app', 'custom'],
+      ['side-app-2', 'contract']
+    ])
+    expect(store.tasksDir(id)).toBe('/code/side')
+    expect(store.mapping(id)).toEqual(mapping)
+    expect(store.mapping('personal')).toBe('projects')
+    expect(store.mapping('main')).toBeNull()
+  })
+
+  it('can be renamed, given another mapping, and put away but not the last one', () => {
+    const store = memoryStore()
+    store.renameWorkspace('personal', 'Home')
+    store.setMapping('personal', 'contract')
+    expect(store.workspaces()[1]).toEqual({ id: 'personal', name: 'Home', mapping: 'contract' })
+    store.hideWorkspace('personal')
+    expect(store.workspaces().map((w) => w.id)).toEqual(['main'])
+    expect(() => store.hideWorkspace('main')).toThrow('last workspace')
+  })
+
+  it('keep their layout across a restart', () => {
+    const file = storeFile()
+    const first = new Store(file)
+    first.setLayout('main', { terminals: { cwds: ['/a', '/b'], active: 1, open: true } })
+    first.close()
+    const second = new Store(file)
+    expect(second.layout('main')).toEqual({
+      terminals: { cwds: ['/a', '/b'], active: 1, open: true }
+    })
+    expect(second.layout('personal')).toEqual({})
+    second.close()
+  })
+})

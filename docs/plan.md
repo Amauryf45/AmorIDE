@@ -8,7 +8,7 @@ updated: 2026-12-16
 # Plan: AmorIDE
 
 **Spec:** [spec.md](spec.md)
-**Status of this plan:** confirmed by Amaury on 2026-12-08 (stack, chat parity split, M0 budget, name). Written in the second brain repo and moved here on 2026-12-09. M0 ran on 2026-12-08 and 2026-12-09. Seven of the nine questions pass and two are partly answered (the logged-out case was not seen, and the packaged app has no terminal yet), with no negative result; the detail is in [m0-findings.md](m0-findings.md). Checkpoint A: Go, decided by Amaury on 2026-12-09. M1 is done (exit day 2026-12-15). M2 passed its exit day on 2026-12-15 (Amaury). One file per task under [subtasks/](subtasks/). The `/` menu, planned for Checkpoint B, was built on 2026-12-09 at Amaury's request.
+**Status of this plan:** confirmed by Amaury on 2026-12-08 (stack, chat parity split, M0 budget, name). Written in the second brain repo and moved here on 2026-12-09. M0 ran on 2026-12-08 and 2026-12-09. Seven of the nine questions pass and two are partly answered (the logged-out case was not seen, and the packaged app has no terminal yet), with no negative result; the detail is in [m0-findings.md](m0-findings.md). Checkpoint A: Go, decided by Amaury on 2026-12-09. M1 is done (exit day 2026-12-15). M2 passed its exit day on 2026-12-15 (Amaury). M3 was built whole on 2026-12-16 and waits for review; its exit is two weeks of daily use with VS Code closed. One file per task under [subtasks/](subtasks/). The `/` menu, planned for Checkpoint B, was built on 2026-12-09 at Amaury's request.
 
 This file and the files under `subtasks/` follow the task contract of spec section 7 (frontmatter), so the IDE can later show its own plan.
 
@@ -182,6 +182,8 @@ Goal: daily driver, and any repo can become a workspace.
 | 3.7 | Measure every bracketed time in the spec and fix or change the number                                  | S    | W1, T2, T5, K4, F2 |
 
 Exit: two weeks of daily use with VS Code closed. Then R1 is done.
+
+**M3 built on 2026-12-16** at Amaury's request ("build M3, I let you work"), after the M2 exit day passed. All seven tasks wait for review, one file each (m3.1 to m3.7). The mapping format is in [mapping.md](mapping.md), the measured times in [timings.md](timings.md), the SDK upgrade checklist in [sdk-upgrade.md](sdk-upgrade.md). To confirm: the new wording proposed for F2 (search on a repo the size of auto-glm).
 
 ## 5. Gap found while planning: chat parity
 

@@ -22,6 +22,7 @@ import type { ThreadEventSink } from './backend/types'
 import { Store } from './store'
 import { TaskService } from './task-service'
 import { FileService } from './files'
+import { previewMapping } from './tasks/mapping'
 import { loginPathReady } from './shell-path'
 import { TerminalService } from './terminals'
 import { ThreadService, type Attention } from './thread-service'
@@ -36,7 +37,10 @@ import {
   checkPosition,
   checkSessionIds,
   checkTaskId,
+  checkLayout,
+  checkMappingChoice,
   checkSearchOptions,
+  checkWorkspaceName,
   checkText,
   checkTitle,
   checkWorkspace
@@ -323,6 +327,46 @@ function registerIpc(): void {
   }))
   handle('workspaces:setActive', (workspaceId: unknown) =>
     store.setActiveWorkspace(checkWorkspace(workspaceId, workspaceIds))
+  )
+  // A new workspace: a name, the folder it works in, and how its tasks are read there.
+  handle('workspaces:add', async (name: unknown, folder: unknown, choice: unknown) => {
+    const dir = checkFolder(folder)
+    if (!dir || !existsSync(dir)) throw new Error('Choose a folder that exists.')
+    const id = store.addWorkspace(checkWorkspaceName(name), dir, checkMappingChoice(choice))
+    workspaceIds.push(id)
+    boards.set(id, newBoard(id))
+    store.setActiveWorkspace(id)
+    return { workspaces: store.workspaces(), activeId: id }
+  })
+  handle('workspaces:rename', (workspaceId: unknown, name: unknown) => {
+    store.renameWorkspace(checkWorkspace(workspaceId, workspaceIds), checkWorkspaceName(name))
+    return store.workspaces()
+  })
+  // Put away, never deleted: its threads stay in the store.
+  handle('workspaces:hide', (workspaceId: unknown) => {
+    const id = checkWorkspace(workspaceId, workspaceIds)
+    store.hideWorkspace(id)
+    workspaceIds.splice(workspaceIds.indexOf(id), 1)
+    boards.get(id)?.close()
+    boards.delete(id)
+    for (const terminal of terminals.ofWorkspace(id)) terminals.close(terminal)
+    return { workspaces: store.workspaces(), activeId: store.activeWorkspace() }
+  })
+  handle('workspaces:setMapping', async (workspaceId: unknown, choice: unknown) => {
+    const id = checkWorkspace(workspaceId, workspaceIds)
+    store.setMapping(id, checkMappingChoice(choice))
+    return { workspaces: store.workspaces(), board: await boards.get(id)!.board() }
+  })
+  handle('mapping:preview', async (folder: unknown, mapping: unknown) => {
+    const dir = checkFolder(folder)
+    if (!dir || !existsSync(dir)) throw new Error('Choose a folder that exists.')
+    return previewMapping(dir, mapping)
+  })
+  handle('layout:get', (workspaceId: unknown) =>
+    store.layout(checkWorkspace(workspaceId, workspaceIds))
+  )
+  handle('layout:set', (workspaceId: unknown, layout: unknown) =>
+    store.setLayout(checkWorkspace(workspaceId, workspaceIds), checkLayout(layout))
   )
   handle('thread:list', () => threads.list())
   handle('thread:start', (request: unknown) =>

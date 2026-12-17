@@ -232,3 +232,30 @@ describe('the text of a task file', () => {
     await expect(service.readFile(join(dir, '.hidden'), 'plan.md')).rejects.toThrow(refusal)
   })
 })
+
+describe('a board read through a mapping (M3)', () => {
+  it('follows the mapping of its workspace, and a one-file task opens as itself', async () => {
+    const tasks = tasksCopy()
+    const { store, service } = setup()
+    store.setTasksDir(WORK.id, tasks)
+    store.setMapping(WORK.id, {
+      version: 1,
+      root: '.',
+      unit: 'file',
+      match: '*/plan.md',
+      fields: { title: { from: 'frontmatter', key: 'title' } },
+      statuses: []
+    })
+    const board = await service.board()
+    expect(board.tasks.length).toBeGreaterThan(0)
+    expect(board.tasks.every((task) => task.format === 'mapped' && task.entryFile === '.')).toBe(
+      true
+    )
+    const first = board.tasks[0]
+    expect(await service.readFile(first.folder, '.')).not.toContain('---\ntitle')
+
+    // Back to the task contract.
+    store.setMapping(WORK.id, 'contract')
+    expect((await service.board()).tasks.every((task) => task.format !== 'mapped')).toBe(true)
+  })
+})

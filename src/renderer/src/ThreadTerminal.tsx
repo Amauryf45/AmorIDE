@@ -14,7 +14,7 @@ import {
 } from './terminal-actions'
 import { Screen } from './TerminalPanel'
 import { useApp } from './store'
-import { PlusIcon } from './ui'
+import { PlusIcon, RetryButton } from './ui'
 
 const NO_TERMINALS: TerminalInfo[] = []
 
@@ -28,6 +28,7 @@ export function ThreadTerminal({ id }: { id: string }): React.JSX.Element | null
   const terminals = useMemo(() => all.filter((t) => t.threadId === id), [all, id])
   const active = useApp((s) => s.activeThreadTerminal[id])
   const height = useApp((s) => s.threadTerminalHeight)
+  const error = useApp((s) => s.terminalError[id])
 
   // Where each shell is, for its tab, every few seconds while they show.
   useEffect(() => {
@@ -139,7 +140,15 @@ export function ThreadTerminal({ id }: { id: string }): React.JSX.Element | null
         {terminals.map((terminal) => (
           <Screen key={terminal.id} terminal={terminal} shown={terminal.id === front} />
         ))}
-        {terminals.length === 0 && <p className="m-0 p-3 text-[13px] text-quiet">Starting…</p>}
+        {terminals.length === 0 &&
+          (error ? (
+            <p className="m-0 p-3 text-[13px] text-err" data-testid="terminal-error">
+              The terminal could not start: {error}
+              <RetryButton onRetry={() => void newThreadTerminal(id).catch(() => undefined)} />
+            </p>
+          ) : (
+            <p className="m-0 p-3 text-[13px] text-quiet">Starting…</p>
+          ))}
       </div>
     </section>
   )

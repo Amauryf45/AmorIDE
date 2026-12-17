@@ -14,9 +14,9 @@ const ENTRY_FILES = ['plan.md', 'spec.md', 'README.md']
 const MAX_FILE_BYTES = 1_000_000
 
 /** Orders t1.2 before t1.10. */
-const byName = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare
+export const byName = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare
 
-async function readText(path: string): Promise<{ content?: string; problem?: string }> {
+export async function readText(path: string): Promise<{ content?: string; problem?: string }> {
   try {
     const info = await stat(path)
     if (info.size > MAX_FILE_BYTES) return { problem: 'The file is larger than 1 MB.' }
@@ -56,7 +56,7 @@ async function readSubtask(folder: string, fileName: string): Promise<BoardSubta
 }
 
 /** Done over total. A dropped subtask is not work left to do, so it is not counted. */
-function progressOf(subtasks: BoardSubtask[]): BoardTask['progress'] {
+export function progressOf(subtasks: BoardSubtask[]): BoardTask['progress'] {
   const counted = subtasks.filter((subtask) => subtask.status !== 'dropped')
   return {
     done: counted.filter((subtask) => subtask.status === 'done').length,
@@ -65,7 +65,7 @@ function progressOf(subtasks: BoardSubtask[]): BoardTask['progress'] {
 }
 
 /** The status of a task whose own file gives none, from where its subtasks stand. */
-function statusFromSubtasks(subtasks: BoardSubtask[]): BoardStatus {
+export function statusFromSubtasks(subtasks: BoardSubtask[]): BoardStatus {
   if (subtasks.length === 0) return 'unknown'
   const counted = subtasks.filter((subtask) => subtask.status !== 'dropped')
   if (counted.length === 0) return 'dropped'
@@ -80,7 +80,7 @@ function statusFromSubtasks(subtasks: BoardSubtask[]): BoardStatus {
 
 /** Reads one task folder. Never throws for what is inside it. */
 /** The local day a folder was made, as YYYY-MM-DD: when the file does not say when the task was opened. */
-async function folderDay(folder: string): Promise<string | undefined> {
+export async function folderDay(folder: string): Promise<string | undefined> {
   try {
     const made = (await stat(folder)).birthtime
     if (Number.isNaN(made.getTime()) || made.getTime() === 0) return undefined

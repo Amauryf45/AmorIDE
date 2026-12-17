@@ -170,12 +170,19 @@ export function taskNote(task: BoardTask, stepId: string | null = null): string 
   const title = oneLine(task.title)
   // A title that already carries the id does not need it said twice.
   const id = title.includes(task.id) ? '' : `, id ${task.id}`
+  // A task that is one file (read through a mapping) has the file as its "folder".
+  const oneFile = task.entryFile === '.'
   const lines = [
     `This thread is about the task "${title}"${id}.`,
-    `Its files are in ${task.folder}.`
+    oneFile ? `It is the file ${task.folder}.` : `Its files are in ${task.folder}.`
   ]
-  if (task.entryFile) lines.push(`Its plan is ${task.entryFile}.`)
-  if (task.subtasks.length > 0) lines.push('Its subtasks are in subtasks/.')
+  if (task.entryFile && !oneFile) lines.push(`Its plan is ${task.entryFile}.`)
+  if (task.subtasks.length > 0)
+    lines.push(
+      task.format === 'mapped'
+        ? `Its steps are ${task.subtasks.map((s) => s.file).join(', ')}.`
+        : 'Its subtasks are in subtasks/.'
+    )
   const step = stepId === null ? undefined : task.subtasks.find((s) => s.id === stepId)
   if (step)
     lines.push(

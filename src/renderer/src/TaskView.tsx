@@ -14,7 +14,7 @@ import { PALETTE, colorOf, defaultColor, inPalette } from './colors'
 import { Prose } from './Prose'
 import { boardOf, colorsOf, frontOf, ticketUrlOf, useApp } from './store'
 import { TASK_STATUS_LABEL, prLabel, ticketKey, ticketLink } from './tasks-model'
-import { BackIcon, DotsIcon, JiraIcon, Kbd, PlusIcon, PullRequestIcon } from './ui'
+import { BackIcon, DotsIcon, JiraIcon, Kbd, PlusIcon, PullRequestIcon, RetryButton } from './ui'
 import { buttonClass, menuContentClass, menuItemClass, stepStyle } from './styles'
 
 /** True when an open dialog or menu should get Esc instead of the task view. */
@@ -287,6 +287,8 @@ export function TaskView(): React.JSX.Element | null {
     )
   )
   const [doc, setDoc] = useState<{ key: string; text?: string; error?: string }>()
+  /** Counts "Try again" on a file that could not be read: each reads it once more. */
+  const [attempt, setAttempt] = useState(0)
   const [stepsOpen, setStepsOpen] = useState(false)
   // True while the list shrinks back into the rail: it stays on screen until then.
   const [closing, setClosing] = useState(false)
@@ -414,7 +416,7 @@ export function TaskView(): React.JSX.Element | null {
     return () => {
       current = false
     }
-  }, [folder, file, board])
+  }, [folder, file, board, attempt])
 
   // Another document starts at its top.
   useEffect(() => {
@@ -605,7 +607,9 @@ export function TaskView(): React.JSX.Element | null {
                       Plan
                       {task.entryFile && (
                         <span className="font-mono text-[12px] font-normal text-quiet">
-                          {task.entryFile}
+                          {task.entryFile === '.'
+                            ? task.folder.slice(task.folder.lastIndexOf('/') + 1)
+                            : task.entryFile}
                         </span>
                       )}
                     </button>
@@ -723,7 +727,11 @@ export function TaskView(): React.JSX.Element | null {
               >
                 <span className="font-mono text-[12px] text-quiet">
                   {task.id} · {TASK_STATUS_LABEL[task.status]}
-                  {task.format === 'legacy' && task.status !== 'unknown' ? ' (from its steps)' : ''}
+                  {(task.format === 'legacy' && task.status !== 'unknown') ||
+                  (task.format === 'mapped' && !task.statusText && task.subtasks.length > 0)
+                    ? ' (from its steps)'
+                    : ''}
+                  {task.statusText && !compact ? ` · “${task.statusText}”` : ''}
                   {task.updated ? ` · updated ${task.updated}` : ''}
                 </span>
                 <h2
@@ -857,6 +865,7 @@ export function TaskView(): React.JSX.Element | null {
                   {shown?.error ? (
                     <p className="m-0 text-[13px] text-err">
                       The file could not be read: {shown.error}
+                      <RetryButton onRetry={() => setAttempt((n) => n + 1)} />
                     </p>
                   ) : shown?.text === undefined ? (
                     <p className="m-0 text-quiet">Reading the file.</p>

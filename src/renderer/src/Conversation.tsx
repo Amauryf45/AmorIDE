@@ -1,3 +1,5 @@
+import { looksLikeMapping } from './mapping-guide'
+import { openWorkspaceDialog } from './workspace-actions'
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { earlierHistory, wakeThread } from './actions'
@@ -134,8 +136,26 @@ const Items = memo(function Items({
                 key={index}
                 text={item.text}
                 inlineCode={(code) => <FileLink cwd={cwd} text={code} />}
-                codeBlockAction={(code, language) =>
-                  SHELL.test(language ?? '') && code.trim() ? (
+                codeBlockAction={(code, language) => {
+                  // A mapping a thread wrote for the board: previewed before it is kept.
+                  const mapping = /^json$/i.test(language ?? '')
+                    ? looksLikeMapping(code)
+                    : undefined
+                  if (mapping)
+                    return (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openWorkspaceDialog({ kind: 'preview', folder: cwd, mapping })
+                        }
+                        title="Shows what this mapping finds in the thread's folder"
+                        data-testid="preview-mapping"
+                        className="rounded-md border border-ink bg-card px-2 py-0.5 font-sans text-[11.5px] font-semibold text-ink shadow-card hover:bg-track"
+                      >
+                        Preview as a workspace
+                      </button>
+                    )
+                  return SHELL.test(language ?? '') && code.trim() ? (
                     <button
                       type="button"
                       onClick={() => void sendToTerminal(code, cwd, threadId)}
@@ -146,7 +166,7 @@ const Items = memo(function Items({
                       Send to terminal
                     </button>
                   ) : undefined
-                }
+                }}
               />
             )
           case 'tool':

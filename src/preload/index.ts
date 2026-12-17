@@ -9,6 +9,16 @@ const api: AmorApi = {
   pickFolder: () => ipcRenderer.invoke('app:pickFolder'),
   listWorkspaces: () => ipcRenderer.invoke('workspaces:list'),
   setActiveWorkspace: (workspaceId) => ipcRenderer.invoke('workspaces:setActive', workspaceId),
+  addWorkspace: (name, folder, choice) =>
+    ipcRenderer.invoke('workspaces:add', name, folder, choice),
+  renameWorkspace: (workspaceId, name) =>
+    ipcRenderer.invoke('workspaces:rename', workspaceId, name),
+  hideWorkspace: (workspaceId) => ipcRenderer.invoke('workspaces:hide', workspaceId),
+  setWorkspaceMapping: (workspaceId, choice) =>
+    ipcRenderer.invoke('workspaces:setMapping', workspaceId, choice),
+  previewMapping: (folder, mapping) => ipcRenderer.invoke('mapping:preview', folder, mapping),
+  layout: (workspaceId) => ipcRenderer.invoke('layout:get', workspaceId),
+  saveLayout: (workspaceId, layout) => ipcRenderer.invoke('layout:set', workspaceId, layout),
   listThreads: () => ipcRenderer.invoke('thread:list'),
   startThread: (request) => ipcRenderer.invoke('thread:start', request),
   openThread: (threadId, anyway) => ipcRenderer.invoke('thread:open', threadId, anyway),

@@ -5,7 +5,8 @@ import { waitingIn } from './model'
 import { boardOf, frontOf, useApp } from './store'
 import { showBoard, showFiles } from './files-actions'
 import { toggleTerminals } from './terminal-actions'
-import { DotsIcon, Kbd, SearchIcon } from './ui'
+import { DotsIcon, Kbd, PlusIcon, SearchIcon } from './ui'
+import { openWorkspaceDialog } from './workspace-actions'
 import { menuContentClass, menuItemClass } from './styles'
 
 /** The brand, the workspaces, the palette and the app's settings. */
@@ -70,6 +71,16 @@ export function TopBar(): React.JSX.Element {
             </button>
           )
         })}
+        <button
+          type="button"
+          onClick={() => openWorkspaceDialog({ kind: 'new' })}
+          aria-label="New workspace"
+          title="New workspace: a folder, and how its tasks are read"
+          data-testid="workspace-new"
+          className="grid h-7 w-7 place-items-center rounded-md text-quiet hover:bg-track hover:text-ink"
+        >
+          <PlusIcon />
+        </button>
       </div>
       <div
         role="tablist"
@@ -149,6 +160,29 @@ export function TopBar(): React.JSX.Element {
               data-testid="ticket-url-open"
             >
               Ticket link…
+            </DropdownMenu.Item>
+            <DropdownMenu.Separator className="my-1 h-px bg-hair" />
+            <DropdownMenu.Item
+              className={menuItemClass}
+              onSelect={() => openWorkspaceDialog({ kind: 'reading' })}
+              data-testid="workspace-reading-open"
+            >
+              How this workspace reads its tasks…
+            </DropdownMenu.Item>
+            <DropdownMenu.Item
+              className={menuItemClass}
+              onSelect={() => openWorkspaceDialog({ kind: 'rename' })}
+              data-testid="workspace-rename-open"
+            >
+              Rename this workspace…
+            </DropdownMenu.Item>
+            <DropdownMenu.Item
+              className={menuItemClass}
+              disabled={workspaces.length <= 1}
+              onSelect={() => openWorkspaceDialog({ kind: 'hide' })}
+              data-testid="workspace-hide-open"
+            >
+              Put this workspace away…
             </DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>

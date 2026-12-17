@@ -7,7 +7,14 @@
 //   Esc closes the window in front (handled where the window is)
 
 import { useEffect } from 'react'
-import { nextNeedsYou, openNewThread, showSessions, stop, togglePalette } from './actions'
+import {
+  nextNeedsYou,
+  openNewThread,
+  showSessions,
+  stop,
+  switchWorkspace,
+  togglePalette
+} from './actions'
 import { frontOf, useApp } from './store'
 import { toggleTerminals, toggleThreadTerminal } from './terminal-actions'
 
@@ -72,6 +79,16 @@ export function useShortcuts(): void {
       }
       const state = useApp.getState()
       const key = event.key.toLowerCase()
+      // ⌘1 to ⌘9: the workspaces, in their order. By the key's place, so any keyboard layout works.
+      const digit = /^Digit([1-9])$/.exec(event.code)
+      if (digit && !event.shiftKey) {
+        const workspace = state.workspaces[Number(digit[1]) - 1]
+        if (workspace) {
+          event.preventDefault()
+          switchWorkspace(workspace.id)
+        }
+        return
+      }
       if (key === 'k') {
         event.preventDefault()
         togglePalette()

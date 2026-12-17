@@ -80,8 +80,10 @@ export interface BoardTask {
   id: string
   title: string
   status: BoardStatus
-  /** "contract" for YAML frontmatter, "legacy" for the older bold lines. */
-  format: 'contract' | 'legacy'
+  /** "contract" for YAML frontmatter, "legacy" for the older bold lines, "mapped" when read through a mapping. */
+  format: 'contract' | 'legacy' | 'mapped'
+  /** The status as the file writes it, when that is free text a mapping turned into a status. */
+  statusText?: string
   /** The task folder, as a full path. */
   folder: string
   /** The file the task was read from, relative to the folder. Missing when there is none. */
@@ -99,6 +101,51 @@ export interface BoardTask {
   progress: { done: number; total: number }
   /** What could not be read. The task is listed all the same. */
   problems: string[]
+}
+
+/** Where a field of a task is read from, in a mapping. */
+export type MappingField =
+  /** A key of the YAML frontmatter. */
+  | { from: 'frontmatter'; key: string }
+  /** The first line matching a regular expression; its first group is the value. */
+  | { from: 'line'; pattern: string }
+  /** The first "# Heading". */
+  | { from: 'heading' }
+  /** The file or folder name, without .md; with a pattern, its first group. */
+  | { from: 'name'; pattern?: string }
+
+/**
+ * How a workspace's repo keeps its tasks, as the board needs them: written
+ * by a mapping thread, checked and previewed, then kept by the app (never in
+ * the repo). Described for Claude in docs/mapping.md.
+ */
+export interface TaskMapping {
+  version: 1
+  /** Where the tasks are, relative to the workspace folder ("." for the folder itself). */
+  root: string
+  /** A task is a folder (an entry file and maybe step files) or one file. */
+  unit: 'folder' | 'file'
+  /** A glob, relative to root, choosing the task folders or files: "*", "phase-*", "**\/T*.md". */
+  match: string
+  /** For a folder: the entry files to try, in order. */
+  entry?: string[]
+  /** For a folder: a glob, relative to the task folder, choosing its step files. */
+  subtasks?: string
+  /** Where each field of a task is read from. Missing ones: the name, the heading, from the steps. */
+  fields: { id?: MappingField; title?: MappingField; status?: MappingField }
+  /** The same for steps. Missing: as for tasks. */
+  subtaskFields?: { id?: MappingField; title?: MappingField; status?: MappingField }
+  /** Status values to board statuses: the first rule whose pattern (ignoring case) matches wins. */
+  statuses: { match: string; status: Exclude<BoardStatus, 'unknown'> }[]
+}
+
+/** What a mapping finds, shown before a workspace is made with it. */
+export interface MappingPreview {
+  /** Why the mapping cannot be used. Empty when it can. */
+  errors: string[]
+  tasks: { id: string; title: string; status: BoardStatus; steps: number; problems: number }[]
+  /** How many tasks have each status. */
+  counts: Partial<Record<BoardStatus, number>>
 }
 
 /** The tasks of a workspace, as read from its tasks folder. */
@@ -135,6 +182,26 @@ export type ApprovalDecision =
 export interface Workspace {
   id: string
   name: string
+  /**
+   * How its tasks are read: the task contract (frontmatter, or the older bold
+   * lines), the personal projects' READMEs, or a mapping written for its repo.
+   */
+  mapping: 'contract' | 'projects' | 'custom'
+}
+
+/** What I ask for when I make a workspace or change how it reads its tasks. */
+export type MappingChoice = 'contract' | 'projects' | TaskMapping
+
+/**
+ * What a workspace kept of its layout when the app closed, to show it again:
+ * the files view and the folders its terminals were in. Never what was typed.
+ */
+export interface WorkspaceLayout {
+  files?: { root?: string; tabs: string[]; active?: string; expanded: string[] }
+  /** The folder of each terminal of the panel, in tab order, and the one in front. */
+  terminals?: { cwds: string[]; active: number; open: boolean }
+  /** The folders of each thread's own terminals, by thread, and whether they showed. */
+  threadTerminals?: Record<string, { cwds: string[]; open: boolean }>
 }
 
 /** The workspaces of the app, and the one that was in front last. */
@@ -385,6 +452,19 @@ export interface AmorApi {
   listWorkspaces(): Promise<WorkspaceList>
   /** Remembers which workspace is in front, for the next start. */
   setActiveWorkspace(workspaceId: string): Promise<void>
+  /** Makes a workspace on a folder, with how its tasks are read there, and puts it in front. */
+  addWorkspace(name: string, folder: string, choice: MappingChoice): Promise<WorkspaceList>
+  renameWorkspace(workspaceId: string, name: string): Promise<Workspace[]>
+  /** Puts a workspace away. Its threads stay kept. */
+  hideWorkspace(workspaceId: string): Promise<WorkspaceList>
+  setWorkspaceMapping(
+    workspaceId: string,
+    choice: MappingChoice
+  ): Promise<{ workspaces: Workspace[]; board: TaskBoard }>
+  /** What a mapping would find in a folder, or why it cannot be used. */
+  previewMapping(folder: string, mapping: unknown): Promise<MappingPreview>
+  layout(workspaceId: string): Promise<WorkspaceLayout>
+  saveLayout(workspaceId: string, layout: WorkspaceLayout): Promise<void>
   /** Every thread the app remembers, of every workspace, including those from earlier runs. */
   listThreads(): Promise<ThreadSummary[]>
   startThread(request: NewThreadRequest): Promise<string>

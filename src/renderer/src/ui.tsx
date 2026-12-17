@@ -264,3 +264,23 @@ export function PullRequestIcon({ size = 12 }: { size?: number }): React.JSX.Ele
     </svg>
   )
 }
+
+/** "Try again", next to an error: every error the window shows can be retried (3.6). */
+export function RetryButton({
+  onRetry,
+  testid = 'retry'
+}: {
+  onRetry: () => void
+  testid?: string
+}): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      onClick={onRetry}
+      data-testid={testid}
+      className="ml-2 inline-flex h-6 items-center rounded-md border border-err/50 bg-card px-2 align-middle font-sans text-[12px] font-medium text-err hover:border-err"
+    >
+      Try again
+    </button>
+  )
+}

@@ -35,6 +35,14 @@ export interface Front {
   showAll: boolean
 }
 
+/** The workspace forms. A preview shows what a mapping from a thread finds in its folder. */
+export type WorkspaceDialog =
+  | { kind: 'new' }
+  | { kind: 'rename' }
+  | { kind: 'reading' }
+  | { kind: 'hide' }
+  | { kind: 'preview'; folder: string; mapping: unknown }
+
 export const NO_FRONT: Front = { view: 'board', showAll: false }
 export const NO_BOARD: TaskBoard = { dir: null, tasks: [] }
 const NO_COLORS: Record<string, string> = {}
@@ -59,6 +67,8 @@ export interface FilesFront {
   /** True while the include and exclude fields show. Hidden, they still apply. */
   filtersShown: boolean
   results?: { hits: SearchHit[]; more: boolean; error?: string }
+  /** True while a search runs: a large repo can take seconds to read. */
+  searching?: boolean
 }
 
 export const NO_FILES: FilesFront = {
@@ -91,6 +101,8 @@ export interface AppState {
   ticketUrls: Record<string, string | null>
   /** True while the form for the ticket link is open. */
   editingTicketUrl: boolean
+  /** The workspace form open, if any: new, rename, how tasks are read, put away, or a mapping to preview. */
+  workspaceDialog: WorkspaceDialog | null
   home: string
   /** The folder of the last thread started, offered for the next one. */
   folder: string
@@ -127,6 +139,8 @@ export interface AppState {
   /** The threads whose own terminal shows at the bottom of their window, and how tall it is. */
   threadTerminalOpen: Record<string, boolean>
   threadTerminalHeight: number
+  /** Why a terminal could not start: "panel" for the workspace's, else by thread. */
+  terminalError: Record<string, string>
   /** The tab in front in each thread's terminals. */
   activeThreadTerminal: Record<string, string>
   /** The models Claude Code offers, once a thread has said. */
@@ -145,6 +159,7 @@ export const useApp = create<AppState>()((set) => ({
   colors: {},
   ticketUrls: {},
   editingTicketUrl: false,
+  workspaceDialog: null,
   home: '',
   folder: '',
   now: Date.now(),
@@ -166,6 +181,7 @@ export const useApp = create<AppState>()((set) => ({
   threadTerminalOpen: {},
   threadTerminalHeight: 240,
   activeThreadTerminal: {},
+  terminalError: {},
   pendingCommand: null,
   models: null,
   dispatch: (action) => set((state) => ({ threads: reducer(state.threads, action) }))

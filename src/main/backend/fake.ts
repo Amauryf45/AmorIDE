@@ -302,6 +302,25 @@ const SCENARIOS: Record<string, Scenario> = {
     await s.say(`Here is the script:\n\n\`\`\`python\n${lines}\n\`\`\`\n\nThat is all.`)
   },
 
+  /** The answer of a mapping thread: what it found, and the mapping as one JSON block. */
+  mapping: async (s) => {
+    const mapping = {
+      version: 1,
+      root: '.',
+      unit: 'folder',
+      match: '*',
+      entry: ['README.md'],
+      fields: {
+        title: { from: 'heading' },
+        status: { from: 'line', pattern: '^Status: (.+)$' }
+      },
+      statuses: [{ match: '^shipped$', status: 'done' }]
+    }
+    await s.say(
+      `Each folder is one project, with a README and a Status line.\n\n\`\`\`json\n${JSON.stringify(mapping, null, 2)}\n\`\`\``
+    )
+  },
+
   /** Claude's todo list, kept item by item as Claude Code does in an SDK session. */
   todos: async (s) => {
     for (const subject of ['Read the notes', 'Write the summary', 'Check the links']) {
@@ -461,6 +480,8 @@ export class FakeBackend implements ThreadBackend {
   }
 
   private scenarioFor(text: string, images: number): Scenario {
+    // The request of a mapping thread plays the mapping scenario.
+    if (text.startsWith('Please map this repository')) return SCENARIOS.mapping
     const named = /^scenario:\s*(.+)$/i.exec(text.trim())?.[1].trim().toLowerCase()
     if (named === undefined) {
       const seen = images === 0 ? '' : ` I see ${images} ${images === 1 ? 'image' : 'images'}.`

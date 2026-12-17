@@ -6,7 +6,13 @@
 // points to it by session id.
 
 import { DatabaseSync } from 'node:sqlite'
-import type { PermissionModeName, ThreadState, Workspace } from '../shared/types'
+import type {
+  PermissionModeName,
+  TaskMapping,
+  ThreadState,
+  Workspace,
+  WorkspaceLayout
+} from '../shared/types'
 
 export interface StoredThread {
   id: string
@@ -41,8 +47,11 @@ export interface StoredThread {
  * The two workspaces a new store has. The first keeps the id "main" it had when
  * it was the only one, so that threads made before the second existed stay in it.
  */
-export const WORK: Workspace = { id: 'main', name: 'Work' }
-export const PERSONAL: Workspace = { id: 'personal', name: 'Personal' }
+export const WORK: Workspace = { id: 'main', name: 'Work', mapping: 'contract' }
+export const PERSONAL: Workspace = { id: 'personal', name: 'Personal', mapping: 'projects' }
+
+/** What the mapping column holds for the personal projects' READMEs. */
+const PROJECTS = 'projects'
 
 /**
  * Each entry brings the file from one version to the next. Entries are only
@@ -99,8 +108,12 @@ const MIGRATIONS: string[] = [
   `ALTER TABLE threads ADD COLUMN permission_mode TEXT;`,
   // An answer that came while I was not looking at the thread, kept until I open it.
   `ALTER TABLE threads ADD COLUMN unread INTEGER NOT NULL DEFAULT 0;`,
-  // The model I chose for a thread, so it opens again on it.
-  `ALTER TABLE threads ADD COLUMN model TEXT;`
+  `ALTER TABLE threads ADD COLUMN model TEXT;`,
+  // How a workspace reads its tasks: null for the task contract, "projects" for
+  // the personal projects' READMEs, or a mapping as JSON. And workspaces put away.
+  `ALTER TABLE workspaces ADD COLUMN mapping TEXT;
+   ALTER TABLE workspaces ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+   UPDATE workspaces SET mapping = 'projects' WHERE id = 'personal';`
 ]
 
 interface ThreadRow {
@@ -173,10 +186,96 @@ export class Store {
     }
   }
 
+  /** The workspaces in use, in their order. Put-away ones are left out. */
   workspaces(): Workspace[] {
-    return this.db
-      .prepare('SELECT id, name FROM workspaces ORDER BY position, name')
-      .all() as unknown as Workspace[]
+    const rows = this.db
+      .prepare('SELECT id, name, mapping FROM workspaces WHERE hidden = 0 ORDER BY position, name')
+      .all() as { id: string; name: string; mapping: string | null }[]
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      mapping: row.mapping === null ? 'contract' : row.mapping === PROJECTS ? 'projects' : 'custom'
+    }))
+  }
+
+  /** Makes a workspace, after the others. Its id is made from its name. */
+  addWorkspace(
+    name: string,
+    tasksDir: string,
+    mapping: 'contract' | 'projects' | TaskMapping
+  ): string {
+    const base =
+      name
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 40) || 'workspace'
+    const taken = new Set(
+      (this.db.prepare('SELECT id FROM workspaces').all() as { id: string }[]).map((r) => r.id)
+    )
+    let id = base
+    for (let n = 2; taken.has(id); n++) id = `${base}-${n}`
+    const { last } = this.db.prepare('SELECT MAX(position) AS last FROM workspaces').get() as {
+      last: number | null
+    }
+    this.db
+      .prepare(
+        'INSERT INTO workspaces (id, name, position, tasks_dir, mapping) VALUES (?, ?, ?, ?, ?)'
+      )
+      .run(id, name, (last ?? 0) + 1, tasksDir, mappingText(mapping))
+    return id
+  }
+
+  renameWorkspace(workspaceId: string, name: string): void {
+    this.db.prepare('UPDATE workspaces SET name = ? WHERE id = ?').run(name, workspaceId)
+  }
+
+  /** Puts a workspace away: it leaves the switcher, and its threads stay kept. */
+  hideWorkspace(workspaceId: string): void {
+    if (this.workspaces().length <= 1) throw new Error('The last workspace cannot be put away.')
+    this.db.prepare('UPDATE workspaces SET hidden = 1 WHERE id = ?').run(workspaceId)
+  }
+
+  /** How a workspace reads its tasks: null for the task contract. */
+  mapping(workspaceId: string): TaskMapping | 'projects' | null {
+    const row = this.db.prepare('SELECT mapping FROM workspaces WHERE id = ?').get(workspaceId) as
+      { mapping: string | null } | undefined
+    if (!row?.mapping) return null
+    if (row.mapping === PROJECTS) return 'projects'
+    try {
+      return JSON.parse(row.mapping) as TaskMapping
+    } catch {
+      return null
+    }
+  }
+
+  setMapping(workspaceId: string, mapping: 'contract' | 'projects' | TaskMapping): void {
+    this.db
+      .prepare('UPDATE workspaces SET mapping = ? WHERE id = ?')
+      .run(mappingText(mapping), workspaceId)
+  }
+
+  /** What a workspace kept of its layout, or nothing. */
+  layout(workspaceId: string): WorkspaceLayout {
+    const row = this.db
+      .prepare('SELECT value FROM settings WHERE key = ?')
+      .get(`layout:${workspaceId}`) as { value: string } | undefined
+    try {
+      const value = JSON.parse(row?.value ?? '{}') as unknown
+      return typeof value === 'object' && value !== null ? (value as WorkspaceLayout) : {}
+    } catch {
+      return {}
+    }
+  }
+
+  setLayout(workspaceId: string, layout: WorkspaceLayout): void {
+    this.db
+      .prepare(
+        `INSERT INTO settings (key, value) VALUES (?, ?)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value`
+      )
+      .run(`layout:${workspaceId}`, JSON.stringify(layout))
   }
 
   /** The workspace that was in front last, or the first one when that is not known. */
@@ -445,4 +544,8 @@ export class Store {
   close(): void {
     this.db.close()
   }
+}
+
+function mappingText(mapping: 'contract' | 'projects' | TaskMapping): string | null {
+  return mapping === 'contract' ? null : mapping === 'projects' ? PROJECTS : JSON.stringify(mapping)
 }

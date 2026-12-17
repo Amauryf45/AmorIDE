@@ -13,6 +13,8 @@ import {
   folderOf,
   joinPath,
   lineShown,
+  loadDir,
+  loadFile,
   openFile,
   revealFile,
   search,
@@ -25,7 +27,7 @@ import {
 import { Prose } from './Prose'
 import { filesOf, useApp } from './store'
 import { buttonClass } from './styles'
-import { SearchIcon } from './ui'
+import { SearchIcon, RetryButton } from './ui'
 
 const MARKDOWN = /\.(md|markdown|mdx)$/i
 /** One empty list for every read, so a selector does not see a change each time. */
@@ -83,6 +85,7 @@ function Folder({ dir, depth }: { dir: string; depth: number }): React.JSX.Eleme
     return (
       <p className="m-0 py-1 text-[12px] text-err" style={{ paddingLeft: 12 + depth * 14 }}>
         {listing.error}
+        <RetryButton onRetry={() => void loadDir(dir)} />
       </p>
     )
   if (listing.length === 0 && depth > 0)
@@ -135,8 +138,21 @@ function Folder({ dir, depth }: { dir: string; depth: number }): React.JSX.Eleme
 /** What a search found, by file. */
 function Results({ root }: { root: string }): React.JSX.Element | null {
   const results = useApp((s) => filesOf(s).results)
-  if (!results) return null
-  if (results.error) return <p className="m-0 px-3 text-[12.5px] text-err">{results.error}</p>
+  const query = useApp((s) => filesOf(s).query)
+  const searching = useApp((s) => filesOf(s).searching ?? false)
+  if (!results || (searching && results.hits.length === 0 && !results.error))
+    return searching ? (
+      <p className="m-0 px-3 text-[12.5px] text-quiet" data-testid="search-running">
+        Searching… a large repo can take a few seconds. “Files to include” narrows it.
+      </p>
+    ) : null
+  if (results.error)
+    return (
+      <p className="m-0 px-3 text-[12.5px] text-err" data-testid="search-error">
+        {results.error}
+        <RetryButton onRetry={() => void search(query)} />
+      </p>
+    )
   if (results.hits.length === 0)
     return (
       <p className="m-0 px-3 text-[12.5px] text-quiet" data-testid="search-empty">
@@ -449,7 +465,10 @@ function Viewer({ path }: { path: string }): React.JSX.Element {
         {!content ? (
           <p className="m-0 p-6 text-quiet">Reading the file.</p>
         ) : 'error' in content ? (
-          <p className="m-0 p-6 text-[13px] text-err">{content.error}</p>
+          <p className="m-0 p-6 text-[13px] text-err" data-testid="viewer-error">
+            {content.error}
+            <RetryButton onRetry={() => void loadFile(path)} />
+          </p>
         ) : content.kind === 'binary' ? (
           <p className="m-0 p-6 text-quiet">This file is not text ({sizeText(content.size)}).</p>
         ) : content.kind === 'too-large' ? (

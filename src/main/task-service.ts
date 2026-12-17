@@ -10,6 +10,7 @@ import { isAbsolute, join } from 'node:path'
 import type { TaskBoard } from '../shared/types'
 import type { Store } from './store'
 import { splitFrontmatter } from './tasks/parse'
+import { README_PROJECTS, readMapped } from './tasks/mapping'
 import { readTasks } from './tasks/reader'
 
 export interface TaskServiceOptions {
@@ -77,7 +78,8 @@ export class TaskService {
         task.specFile === file ||
         task.subtasks.some((subtask) => subtask.file === file))
     if (!task || !known) throw new Error('This file is not part of a task on the board.')
-    const content = await readFile(join(task.folder, file), 'utf8')
+    // A task that is one file has the file as its folder, and "." as its entry.
+    const content = await readFile(file === '.' ? task.folder : join(task.folder, file), 'utf8')
     return splitFrontmatter(content)?.body ?? content
   }
 
@@ -110,7 +112,13 @@ export class TaskService {
       next = { dir: null, tasks: [] }
     } else {
       try {
-        next = { dir, tasks: await readTasks(dir) }
+        // The task contract, the personal projects' READMEs, or the mapping written for this repo.
+        const mapping = this.store.mapping(this.workspaceId)
+        const tasks =
+          mapping === null
+            ? await readTasks(dir)
+            : await readMapped(dir, mapping === 'projects' ? README_PROJECTS : mapping)
+        next = { dir, tasks }
       } catch (error) {
         next = { dir, tasks: [], error: error instanceof Error ? error.message : String(error) }
       }
